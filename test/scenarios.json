@@ -546,6 +546,49 @@
   ]
  },
  {
+  "name": "free-cleared-extra-stays-live-until-next",
+  "steps": [
+   {"cmd": "innings", "value": "1"},
+   {"cmd": "next", "source": "panel", "columns": 2, "live": 1},
+   {"cmd": "next", "source": "panel", "columns": 3, "live": 2},
+   {"cmd": "t1", "value": "2 -", "columns": 3, "live": 2},
+   {"cmd": "t2", "value": "2 -", "columns": 2, "live": 1, "expect": {"teams": [{"scores": [0, null]}, {"scores": [0, null]}]}},
+   {"cmd": "undo", "source": "panel", "columns": 3, "live": 2, "expect": {"teams": [{"scores": [0, null]}, {"scores": [0, 0]}]}},
+   {"cmd": "t2", "value": "2 -", "columns": 2, "live": 1},
+   {"cmd": "t1+", "columns": 2, "live": 1, "expect": {"over": false, "lead": 0}},
+   {"cmd": "t2+", "columns": 2, "live": 1, "expect": {"over": false, "lead": null, "teams": [{"scores": [0, 1]}, {"scores": [0, 1]}]}},
+   {"cmd": "next", "source": "panel", "columns": 3, "live": 2},
+   {"cmd": "undo", "source": "panel", "columns": 2, "live": 1, "expect": {"over": false, "lead": null}},
+   {"cmd": "t2+", "columns": 2, "live": 1},
+   {"cmd": "next", "source": "panel", "columns": 2, "live": null, "expect": {"over": true, "lead": 1}}
+  ]
+ },
+ {
+  "name": "free-shrinking-the-format-cannot-skip-the-reopened-extra",
+  "steps": [
+   {"cmd": "innings", "value": "2"},
+   {"cmd": "next", "source": "panel"},
+   {"cmd": "next", "source": "panel"},
+   {"cmd": "t1", "value": "2 -"},
+   {"cmd": "t2", "value": "2 -", "columns": 3, "live": 2},
+   {"cmd": "innings", "value": "1", "columns": 2, "live": 1},
+   {"cmd": "innings", "value": "2", "columns": 2, "live": 1},
+   {"cmd": "t1", "value": "2 4", "live": 1, "expect": {"over": false}},
+   {"cmd": "next", "source": "panel", "live": null, "expect": {"over": true, "lead": 0}}
+  ]
+ },
+ {
+  "name": "free-saved-cursor-past-last-recorded-extra",
+  "seed": {"ls.innings": "1", "ls.t1scores": "0", "ls.t2scores": "0", "ls.live": "2"},
+  "steps": [
+   {"columns": 2, "live": 1},
+   {"cmd": "t2", "value": "2 1", "columns": 2, "live": 1, "expect": {"over": false}},
+   {"cmd": "undo", "source": "panel", "columns": 2, "live": 1},
+   {"cmd": "t1+", "columns": 2, "live": 1, "expect": {"over": false}},
+   {"cmd": "t2+", "columns": 2, "live": 1, "expect": {"over": false, "lead": null}}
+  ]
+ },
+ {
   "name": "free-last-inning-lead",
   "steps": [
    {"cmd": "preset", "source": "panel", "value": "baseball"},
