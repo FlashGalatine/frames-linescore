@@ -86,13 +86,21 @@ There's one panel-only command, **`setmany`**, which applies several text fields
 
 A rejected command changes nothing and logs a warning in **Streamer.bot → Logs**. It doesn't reply in chat.
 
+Team names are limited to 64 characters, the title to 80, and column labels and count names to 24. Frames trims surrounding whitespace, counts Unicode code points and logs which fields it shortened. The same limits apply to `setmany`.
+
 Individual count edits don't use an undo step. Undo restores the counts from just before the scoring change. Team names survive undo. Older history entries restore only the scores and live inning they saved.
 
 **Chat styles.** Either the one dispatch command above (`!ls t1win`) or a dedicated command per action (`!t1win`, `!undo`…), each added as a trigger on `Linescore Command`.
 
 **Stream Deck / hotkeys.** Make a wrapper action per button: *Set Argument* `command` = `t1win` → *Run Action* `Linescore Command`, and bind the key to the wrapper.
 
-**Two people at once.** A `t1win` or `t2win` from chat is ignored if another win landed in the last 30 seconds, so two people typing the same result can't award two sets. Stream delay plus typing can put them that far apart, and a set takes minutes. `undo` and `next` work the same way, each against its own last use. To catch up from chat, set the cell directly with `t1 2 10`; an `undo` also clears the guard for the next result. A panel click is held to this only when the last one came from chat, so someone at the dock can't double up a moderator's result, while the panel's own clicks still land in order.
+**Chat repeats.** Only calls with a nonblank `commandId` start or check a 30-second repeat window. Chat wins share one window. Chat `undo` and `next` each have their own. At exactly 30 seconds a repeat is allowed. Undo clears the win and next windows for corrections. Panel clicks, hotkeys and Stream Deck presses can still score immediately, so coordinate with moderators to avoid entering a result twice.
+
+**Automation clients.** Give each command a unique nonempty string `rid`. The queue reply confirms receipt. A separate `linescore:ack` carries that same `rid`, a boolean `ok` and a string `message`. Without a request ID, the action sends no acknowledgement.
+
+- A refusal returns `ok: false` with a reason and sends no board update.
+- A saved command returns `ok: true`. Read the message even on success. It can report shortened fields or a failed Push after the change was saved. Refresh the board without repeating the command.
+- An execution failure can leave a partial change. Check the saved board before retrying. An error event, an unrelated update or a timeout cannot confirm the outcome of a particular request.
 
 ## Two ways to score
 
@@ -166,8 +174,8 @@ See the [remediation plan](docs/REMEDIATION-PLAN.md) for known scoring issues, r
 
 ## Troubleshooting
 
-- **Chat command does nothing:** the command isn't a **trigger** on `Linescore Command`, the trigger is *Command Cooldown* rather than *Command Triggered* (the command then fires, but the action never runs, and Logs show no `[Linescore Command]` line), or its text doesn't match what you type. A message from Streamer.bot's bot account is also ignored if the command has Ignore Bot Account ticked, and on a channel where the bot and the broadcaster are one account, that means the broadcaster too. Streamer.bot → Logs shows `[Linescore Command] token='…'` for every hit, and `ignored: …` with the reason when a command is refused.
-- **`!ls t1win` was ignored:** the board is in free entry, the match is over, or another win landed under 30 seconds ago. Logs says which.
+- **Chat command does nothing.** Check the command spelling and attach *Command Triggered* to `Linescore Command`. Frames logs and ignores *Command Cooldown*. If Ignore Bot Account is enabled and the bot and broadcaster share an account, the broadcaster's messages are also ignored.
+- **`!ls t1win` was ignored.** Check whether the board uses free entry, the match is over or another chat win landed under 30 seconds ago. Streamer.bot → Logs gives the reason.
 - **A viewer could change the board:** `!ls` isn't set to Moderators. See step 5.
 - **Panels blank:** state never arrived. Check the WebSocket Server is on `:8080` with authentication off (or that the URL carries a matching `?sbport=`), and that the action is named exactly `Linescore Push` and **compiles**. A compile error broadcasts nothing. On a runtime failure, the action broadcasts `{ type: 'linescore:error', message }`, and the control panel shows the message in its status line. Ballpark shows nothing at all until its first state arrives.
 - **The board stayed hidden:** someone ran `hide`, which survives New match and a restart. Run `!ls show`, or any `preset`. Some themes also stay hidden until real team names are set, and the panel says so while both are still the defaults.

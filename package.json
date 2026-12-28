@@ -1,6 +1,6 @@
 {
   "name": "frames-linescore",
-  "version": "0.1.22",
+  "version": "0.1.27",
   "description": "A Streamer.bot-native line-score board for OBS: team names, innings, per-inning scores and a total, driven from chat, Stream Deck, hotkeys, or a browser control panel. No dedicated server.",
   "type": "module",
   "license": "MIT",
