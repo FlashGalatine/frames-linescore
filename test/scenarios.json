@@ -1119,20 +1119,47 @@
       }
      ]
     }
-   },
-   {
-    "cmd": "t2-",
-    "expect": {
-     "teams": [
-      {},
-      {
-       "scores": [
-        0
-       ]
-      }
-     ]
-    }
    }
+  ]
+ },
+ {
+  "name": "blank-minus-team-one",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t1-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "blank-minus-team-two",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t2-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "blank-minus-both",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t1-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}},
+   {"cmd": "t2-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "minus-recorded-zero",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t2", "source": "panel", "value": "1 0"},
+   {"cmd": "t2-", "source": "panel", "ok": true, "warn": false, "unchanged": true, "live": 0, "expect": {"teams": [{"scores": [null]}, {"scores": [0]}]}},
+   {"cmd": "undo", "source": "panel", "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "minus-valid-score",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t1+", "source": "panel"},
+   {"cmd": "t1-", "source": "panel", "warn": false, "live": 0, "expect": {"teams": [{"scores": [0]}, {"scores": [null]}]}},
+   {"cmd": "undo", "source": "panel", "live": 0, "expect": {"teams": [{"scores": [1]}, {"scores": [null]}]}}
   ]
  },
  {

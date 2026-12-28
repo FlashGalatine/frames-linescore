@@ -272,8 +272,9 @@ function run(state, token, value, args, d) {
   if (step) {
     if (d.live === null) return REJECT;
     const t = Number(step[1]) - 1;
-    const cur = d.cell(t, d.live) || 0;
-    return scoring(() => setCell(state, t, d.live, clamp(cur + (step[2] === '+' ? 1 : -1), 0, CELL_MAX)));
+    const cur = d.cell(t, d.live);
+    if (step[2] === '-' && cur === null) return { ...REJECT, message: 'nothing to take away' };
+    return scoring(() => setCell(state, t, d.live, clamp((cur ?? 0) + (step[2] === '+' ? 1 : -1), 0, CELL_MAX)));
   }
 
   const direct = /^t([12])$/.exec(token);

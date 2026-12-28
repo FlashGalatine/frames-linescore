@@ -74,7 +74,9 @@ public class CPHInline
         {
             if (d.Live < 0) { warning = "there's no live inning"; return false; }
             int t = token[1] == '1' ? 0 : 1;
-            int next = Clamp(d.Cell(t, d.Live).GetValueOrDefault() + (token[2] == '+' ? 1 : -1), 0, CellMax);
+            int? current = d.Cell(t, d.Live);
+            if (token[2] == '-' && !current.HasValue) { warning = "nothing to take away"; return false; }
+            int next = Clamp(current.GetValueOrDefault() + (token[2] == '+' ? 1 : -1), 0, CellMax);
             string snap = Snapshot();
             SetCell(t, d.Live, next);
             KeepUndo(snap);
