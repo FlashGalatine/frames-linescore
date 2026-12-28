@@ -4,14 +4,13 @@
 (function () {
   'use strict';
 
-  var NAME_MAX = 28, NAME_MIN = 14;
-
-  // ?skin=crosley loads ../skins/crosley.css, which only overrides variables.
+  // A skin can change the font after the first score has arrived.
   var skin = new URLSearchParams(location.search).get('skin') || '';
   if (/^[a-z0-9-]+$/.test(skin)) {
     var link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = '../skins/' + skin + '.css';
+    link.addEventListener('load', function () { if (last) render(last); });
     document.head.appendChild(link);
   }
 
@@ -46,12 +45,16 @@
     }
   }
 
-  // Shrink to fit in 2px steps; past the floor, the CSS ellipsis takes over.
-  function fit(node) {
-    var size = NAME_MAX;
+  // Start at full size on every update. At the floor CSS adds an ellipsis.
+  function fit(node, size, min, step) {
+    // scrollWidth rounds to whole pixels, which can hide a clipped final letter.
+    var style = getComputedStyle(node);
+    var room = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    var text = document.createRange();
+    text.selectNodeContents(node);
     node.style.fontSize = size + 'px';
-    while (node.scrollWidth > node.clientWidth && size > NAME_MIN) {
-      size -= 2;
+    while (size > min && text.getBoundingClientRect().width > room) {
+      size -= step;
       node.style.fontSize = size + 'px';
     }
   }
@@ -59,6 +62,7 @@
   function render(s) {
     last = s;
     board.classList.toggle('is-hidden', !!s.hidden);
+    if (s.hidden) return;
     title.textContent = s.title || '';
     if (s.columns.length !== builtColumns) build(s.columns.length);
 
@@ -68,11 +72,12 @@
       h.classList.toggle('is-live', c.state === 'live');
     });
     grid.querySelector('.bp-head[data-col="total"]').textContent = s.totalLabel;
+    grid.querySelectorAll('.bp-head').forEach(function (h) { fit(h, 18, 12, 1); });
 
     s.teams.forEach(function (team, t) {
       var name = grid.querySelector('.bp-name[data-team="' + (t + 1) + '"]');
       if (name.textContent !== team.name) name.textContent = team.name;
-      fit(name);
+      fit(name, 28, 14, 2);
       s.columns.forEach(function (c, i) {
         var cell = grid.querySelector('.bp-cell[data-team="' + (t + 1) + '"][data-col="' + i + '"]');
         var v = team.scores[i], live = c.state === 'live' && v === null;

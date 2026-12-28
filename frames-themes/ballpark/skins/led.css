@@ -13,4 +13,5 @@
   --bp-radius: 0;
 }
 .bp-title, .bp-head, .bp-label { font-style: italic; }
+.bp-head.is-live { color: var(--bp-cell); }
 .bp-cell, .bp-total, .bp-label b { font-weight: 700; font-style: normal; }

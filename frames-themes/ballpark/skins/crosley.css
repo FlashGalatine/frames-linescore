@@ -8,6 +8,7 @@
   --bp-zero: #8d8a84;
   --bp-lead: #c8102e;
   --bp-live: #ffe08a;
+  --bp-live-text: var(--bp-digit);
   --bp-font: Stencil, Impact, "Arial Narrow", sans-serif;
   --bp-digit-font: Stencil, Impact, "Arial Narrow", sans-serif;
   --bp-radius: 0;
