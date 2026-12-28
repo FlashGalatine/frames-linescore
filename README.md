@@ -67,10 +67,10 @@ Everything runs through the one parametric `Linescore Command` action. In chat, 
 | `command` | `value` | Effect |
 |---|---|---|
 | `t1win` `t2win` | none | Fixed points: that team wins the live inning and gets its points, the other team gets 0, and the live inning moves on |
-| `undo` | none | Takes back the last scoring change, up to 20 steps. That includes `reset` and `preset`, which bring the old scores back, though not the old format |
+| `undo` | none | Restores scores, live inning, scoring mode and all three counts, up to 20 steps. Includes `free`, `reset` and `preset`. Undoing a preset also restores the format and visibility |
 | `t1` `t2` | `3 20` | Sets that team's inning 3 to 20. `3 -` clears the cell. Any number from 0 to 99 |
-| `t1+` `t1-` `t2+` `t2-` | none | One point up or down in the live inning |
-| `next` | none | Free entry: moves the live inning on, writing 0 into any blank cell |
+| `t1+` `t1-` `t2+` `t2-` | none | Add or subtract one point in the live inning. Minus on a blank is refused. A recorded zero stays at zero |
+| `next` | none | Closes the live free-entry inning, filling blank scores with 0. Advances to the next inning or ends the match |
 | `t1name` `t2name` | text | Renames a team, exactly as typed |
 | `innings` | number | The number of regular innings, 1 to 12 |
 | `worth` | `10 10 20 x5` | Switches to fixed points, one value per inning, with `x` marking the extra's. This also sets the innings count |
@@ -85,6 +85,8 @@ Everything runs through the one parametric `Linescore Command` action. In chat, 
 There's one panel-only command, **`setmany`**, which applies several text fields in one call (`t1name`, `t2name`, `title`, `collabel`, `extralabel`, `totallabel`, `ballname`, `strikename`, `outname`), because Streamer.bot can bleed the arguments of two calls that land within a few milliseconds. Chat and Stream Deck never need it.
 
 A rejected command changes nothing and logs a warning in **Streamer.bot → Logs**. It doesn't reply in chat.
+
+Individual count edits don't use an undo step. Undo restores the counts from just before the scoring change. Team names survive undo. Older history entries restore only the scores and live inning they saved.
 
 **Chat styles.** Either the one dispatch command above (`!ls t1win`) or a dedicated command per action (`!t1win`, `!undo`…), each added as a trigger on `Linescore Command`.
 
@@ -108,7 +110,9 @@ A rejected command changes nothing and logs a warning in **Streamer.bot → Logs
 
 Run `!ls t1win` or `!ls t2win` as each set ends. At 20-20 the EXTRA column appears by itself. For a different format, use `!ls worth 5 5 10 10 x3`.
 
-**Free entry: baseball.** Both teams can score in the same inning. Use `!ls t1+` or `!ls t1 3 2`, then `!ls next`. If the regular innings end level, another inning appears, up to the 12-column cap, where a tie stands as a draw.
+**Free entry (baseball).** Both teams can keep scoring until you run `!ls next`, even in the last inning. For example, at 2–1 you can still run `!ls t2+` to tie the game. Run `!ls next` to finish the inning. A tie at the end opens one extra inning unless extras are off or the board has reached 12 columns, in which case the match ends in a draw.
+
+When upgrading, check the highlighted inning on a saved free-entry board. Older actions could display a finished match before you pressed **Next**. The updated actions use the saved position, so you may need to finish that inning with **Next**.
 
 ## The control panel
 
@@ -119,7 +123,7 @@ Open **`http://127.0.0.1:7474/frames-shared/control.html`** in a browser tab, or
 - **It works on the streaming PC only.** Moderators and TOs elsewhere use chat.
 - Edited but unsaved fields survive live updates. **Any Set click, or Enter in a text field, applies every edited field at once.**
 - A double-click on any button counts once. Clicks on different buttons queue up and land in order.
-- New match, and a preset when scores exist, take a second, separate click, in case you hit them by accident on air. Undo brings the scores back if you still meant not to.
+- New match, and a preset when scores exist, take a second, separate click. Undo restores the scores and counts. After a preset it also restores the previous title, labels, points, innings and visibility.
 - The buttons are disabled while the connection is down, and nothing clicked then is replayed when it comes back. Text you typed stays until you can Set it.
 - A half-typed cell stays half-typed when a result arrives from chat, even one that adds a column. A box catches up with live state when you leave it, and a value Streamer.bot rejects goes back to the current one.
 - While both names are still the defaults, the panel says that some themes stay hidden until real team names are set. Ballpark shows them; a theme like NFC's doesn't, so Show board can look like it did nothing.

@@ -4,6 +4,17 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-28
+
+**Existing installations** — Both generated actions changed. Keep the current pair until Sprint 3, then re-paste **Linescore Command** and **Linescore Push** together off stream. Save and compile each action.
+
+### Fixed
+
+- Free-entry innings stay live until **Next**, including when both teams have scored in the last inning. Next ends the match or opens one extra inning for a tie when allowed.
+- Subtracting from a blank cell leaves it blank. The command logs “nothing to take away” and leaves the live inning and undo history alone.
+- Undo restores scoring mode, inning, scores and all three counts. Undoing a preset also restores the previous format and visibility. Existing three-field history still restores scores and position.
+- The mock now handles dedicated chat commands, `!ls` dispatch and explicit arguments using the same examples as the compiled actions. Numeric limits, multiline count names and malformed timestamps have shared tests.
+
 ## [0.1.17] - 2026-12-28
 
 ### Changed

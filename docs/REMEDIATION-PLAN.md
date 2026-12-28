@@ -1,19 +1,19 @@
 # Frames remediation plan
 
-Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprint 0 verified the queue setup and Sprint 1 strengthened the tests. **Sprint 2 is next.** The last inning can still close early (FRM-02) and subtracting from blank scores can still advance an empty set (FRM-03).
+Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprint 0 verified the queue setup, Sprint 1 strengthened the tests and Sprint 2 corrected the scoring rules. **Sprint 3 is next.** Keep the installed actions together until its off-stream update.
 
 ## What the review reproduced
 
 The existing JavaScript rules suite passed 35/35. The Windows C# suite compiled the generated actions against the test double for Streamer.bot and passed 58/58 on five consecutive runs. The mock transport suite and the generated-file check also passed.
 
-Adding just the two cases below to a temporary copy of [the scenario table](../test/scenarios.json) at the reviewed revision produced **2 failures in 37 JavaScript scenarios and 2 failures in 60 C# checks**. Both implementations failed the same steps. Keep these cases for Sprint 2 alongside the corresponding scoring changes.
+Adding just the two cases below to a temporary copy of [the scenario table](../test/scenarios.json) at the reviewed revision produced **2 failures in 37 JavaScript scenarios and 2 failures in 60 C# checks**. Both implementations failed the same steps. Sprint 2 added these cases to the shared suite.
 
 | Finding | Steps from a fresh board, using panel commands | Observed at `aa50114` |
 | --- | --- | --- |
 | FRM-02 | `preset baseball` → `innings 1` → `t1+` → `t1+` → `t2+` → `t2+` | The first point for team 2 ends the match at 2–1. The equalizer is refused. |
 | FRM-03 | `preset sfl` → `t1-` → `t2-` | Each blank becomes zero. A 0–0 set advances the live index from 0 to 1. |
 
-[Derive](../actions/src/rules.cs) currently uses two recorded cells to decide when a column is complete in both scoring modes. The [increment and decrement branch](../actions/src/command.cs) converts an empty cell to zero before applying the change. [The JavaScript rules](../rules.mjs) share both behaviors. Agreement between the implementations alone cannot establish the intended result.
+At the reviewed revision, [Derive](../actions/src/rules.cs) treated two recorded cells as a completed inning in both modes. The [increment and decrement branch](../actions/src/command.cs) converted a blank to zero before applying the change. [The JavaScript rules](../rules.mjs) shared both behaviors. The regression tests check the expected board at each step in both implementations.
 
 ## Delivery order
 
@@ -41,7 +41,7 @@ For Sprint 3, Streamer.bot 1.0.7 reported `CommandTriggered` and `CommandCooldow
 
 ### 2. Correct the scoring rules (FRM-02, FRM-03, FRM-04, FRM-11)
 
-Write the regression cases first. Change [the C# sources](../actions/src), the JavaScript rules and the shared table together. Regenerate both actions with `node tools/build-actions.mjs`. Keep these checks in both suites.
+**Verified in 0.1.22.** The Windows run passed 61 JavaScript scenarios, 35 transport checks, 79 compiled C# checks and 112 browser checks. Both generated actions match [their sources](../actions/src). The new free-entry and blank-minus cases failed in both implementations before the fixes. The mock also distinguishes an omitted value from an explicit empty value over both HTTP and WebSocket.
 
 | Case | Required result |
 | --- | --- |
@@ -52,7 +52,7 @@ Write the regression cases first. Change [the C# sources](../actions/src), the J
 | FRM-04, undo | Restore scores, live position, mode and all three counts. Undoing a preset also restores the previous format, labels and title. Read existing three-field snapshots. Cover preset, free entry and New match with counts set. |
 | FRM-11, input parity | Use the same cases for dispatch, dedicated chat commands and Stream Deck arguments. Compare integer parsing, multiline labels and missing or invalid timestamps. |
 
-Update `free-tie-adds`, `cap` and `display-labels` to close each free-entry inning with `next`. Move the blank-minus assertion out of `clamps` and update `preset-can-be-undone` to require the original format. Keep the fixed-points and zero-fill cases as controls. Verify the generated files and all suites before stacking Sprint 3.
+The shared cases now cover `next` through a tie, the 12-column cap, extra labels, fixed-points progression and zero-fill. Separate scenarios cover blank subtraction and recorded zero. Preset undo restores the original format and visibility, including labels with line breaks or field separators. The live update and off-stream checks remain in Sprint 3.
 
 ### 3. Finish the actions and update both together (FRM-05, FRM-06, FRM-07, FRM-12)
 
