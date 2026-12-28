@@ -161,6 +161,8 @@ npm run verify:render
 
 The actions in `actions/` are generated: edit `actions/src`, then run `node tools/build-actions.mjs`.
 
+See the [remediation plan](docs/REMEDIATION-PLAN.md) for known scoring issues, regression cases and release checks.
+
 ## Troubleshooting
 
 - **Chat command does nothing:** the command isn't a **trigger** on `Linescore Command`, the trigger is *Command Cooldown* rather than *Command Triggered* (the command then fires, but the action never runs, and Logs show no `[Linescore Command]` line), or its text doesn't match what you type. A message from Streamer.bot's bot account is also ignored if the command has Ignore Bot Account ticked, and on a channel where the bot and the broadcaster are one account, that means the broadcaster too. Streamer.bot → Logs shows `[Linescore Command] token='…'` for every hit, and `ignored: …` with the reason when a command is refused.
