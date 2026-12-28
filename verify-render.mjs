@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { browserMock } from './tools/browser-mock.mjs';
 import { TOKENS } from './rules.mjs';
+import { verifyPanelAcks } from './test/panel-acks.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const { base: BASE, ws: WS_PORT, start: startMock, newPage } = browserMock(7476, 8082);
@@ -277,7 +278,7 @@ async function verifyPanel(browser) {
   await page.evaluate(() => document.getElementById('t2name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })));
   await sleep(200);
   check('Enter that commits an IME character sends nothing', (await log()).length === mark, JSON.stringify((await log()).slice(mark)));
-  await page.locator('#t1name').fill('Half typed');
+  await page.locator('#t1name').fill('Team North');
 
   // Batched set
   await page.locator('#t2name').fill('West');
@@ -285,7 +286,7 @@ async function verifyPanel(browser) {
   await page.locator('[data-set]').first().click();
   await sleep(250);
   l = (await log()).slice(before);
-  check('two dirty names send one setmany', l.length === 1 && l[0].command === 'setmany' && l[0].t1name === 'Half typed' && l[0].t2name === 'West', JSON.stringify(l));
+  check('two dirty names send one setmany', l.length === 1 && l[0].command === 'setmany' && l[0].t1name === 'Team North' && l[0].t2name === 'West', JSON.stringify(l));
   check('the names land', (await state()).teams[1].name === 'West');
 
   // Two-step clear
@@ -543,6 +544,7 @@ async function main() {
     await verifyPanelPort();
     stopMock = await startMock();
     browser = await launch();
+    await verifyPanelAcks(browser, CONTROL, check, newPage);
     await verifyPanel(browser);
     await stopMock(); // the theme checks start from a fresh install
     stopMock = await startMock();
