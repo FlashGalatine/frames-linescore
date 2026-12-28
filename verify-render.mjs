@@ -1,21 +1,19 @@
 // Real-browser verification: the control panel and the stock theme in Edge or Chrome,
 // driven only by the mock and the real transport. verify.mjs deliberately skips pixels.
 //
-// Requires a Chromium channel on the machine (system Edge/Chrome):
-//   npm install --no-save playwright-core
+// Requires a Chromium channel on the machine (system Edge/Chrome).
 // It writes test-render*.png and control-render.png (gitignored).
 
-import { spawn } from 'node:child_process';
-import { readFile, mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { browserMock } from './tools/browser-mock.mjs';
 import { TOKENS } from './rules.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const HTTP_PORT = Number(process.env.SB_HTTP_PORT) || 7476;
-const WS_PORT = Number(process.env.SB_WS_PORT) || 8082;
-const BASE = `http://127.0.0.1:${HTTP_PORT}`;
+const { base: BASE, ws: WS_PORT, start: startMock, newPage } = browserMock(7476, 8082);
 const CONTROL = `${BASE}/frames-shared/control.html?sbport=${WS_PORT}`;
 
 let passed = 0, failed = 0;
@@ -23,22 +21,6 @@ const check = (n, ok, d) => { ok ? passed++ : failed++; console.log(`  ${ok ? 'P
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ARM_PAUSE = 700; // past the panel's minimum gap between arming a two-step button and confirming it
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-
-function startMock() {
-  return new Promise((res, rej) => {
-    const child = spawn(process.execPath, ['mock-sb-server.mjs'], {
-      cwd: __dirname, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, SB_HTTP_PORT: String(HTTP_PORT), SB_WS_PORT: String(WS_PORT) },
-    });
-    let out = '';
-    const timer = setTimeout(() => rej(new Error('mock did not start in 8s\n' + out)), 8000);
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (d) => { out += d; if (out.includes('[mock] HTTP') && out.includes('[mock] WS')) { clearTimeout(timer); res(child); } });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (d) => { out += d; });
-    child.on('exit', (code) => { if (code) rej(new Error('mock exited ' + code + '\n' + out)); });
-  });
-}
 
 async function launch() {
   for (const ch of ['msedge', 'chrome']) { try { return await chromium.launch({ channel: ch, headless: true }); } catch {} }
@@ -55,7 +37,7 @@ const mockCmd = async (command, value = '', source = 'panel') => {
 async function verifyPanel(browser) {
   console.log('[panel]');
   const errors = [];
-  const page = await browser.newPage({ viewport: { width: 460, height: 1000 } });
+  const page = await newPage(browser, { viewport: { width: 460, height: 1000 } });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/WebSocket/.test(m.text())) errors.push(m.text()); });
   await page.goto(CONTROL, { waitUntil: 'load' });
@@ -63,7 +45,7 @@ async function verifyPanel(browser) {
   const clearMatch = async () => { await page.click('#new-match'); await sleep(ARM_PAUSE); await page.click('#new-match'); await sleep(250); };
   const synced = await page.waitForFunction(() => document.getElementById('t1name')?.value === 'Visitor', null, { timeout: 8000 }).then(() => true).catch(() => false);
   check('panel shows synced names', synced);
-  check('panel says it is connected', /connected/.test(await page.locator('#status').textContent()));
+  check('panel says it is connected', /^connected\b/.test((await page.locator('#status').textContent()).trim()));
 
   // Some themes paint nothing on the default names, so Show board needs saying why
   const hint = () => page.locator('#names-hint').isVisible();
@@ -392,15 +374,24 @@ async function verifyPanel(browser) {
   await page.close();
 }
 
-// The panel's own port override, with the socket intercepted so nothing real is dialed.
-async function verifyPanelPort(browser) {
-  const page = await browser.newPage();
-  const urls = [];
-  await page.routeWebSocket(/.*/, (ws) => { urls.push(ws.url()); ws.close(); });
-  await page.goto(`${BASE}/frames-shared/control.html?sbport=1@evil.example`, { waitUntil: 'load' });
-  await sleep(200);
-  check('a bad ?sbport falls back to the default', urls.length > 0 && urls.every((u) => u === 'ws://127.0.0.1:8080/'), JSON.stringify(urls));
-  await page.close();
+// Exercise the panel's own parser before launching Chromium. As in verify.mjs,
+// the actual script runs against a fake constructor that cannot open a socket.
+async function verifyPanelPort() {
+  const html = await readFile(resolve(__dirname, 'frames-shared/control.html'), 'utf8');
+  const script = /<script>([\s\S]*?)<\/script>/i.exec(html)?.[1];
+  if (!script) throw new Error('No inline control panel script found');
+  for (const [search, expected] of [
+    ['?sbport=19090', 19090], ['?sbport=1@evil.example', 8080], ['?sbport=65536', 8080], ['', 8080],
+  ]) {
+    const urls = [];
+    class FakeSocket { constructor(url) { urls.push(url); } }
+    const document = {
+      addEventListener() {}, querySelectorAll() { return []; },
+      getElementById() { return { classList: { toggle() {} } }; },
+    };
+    runInNewContext(script, { window: {}, document, location: { search }, WebSocket: FakeSocket, URLSearchParams });
+    check(`panel port: ${search || 'no override'}`, same(urls, [`ws://127.0.0.1:${expected}/`]), JSON.stringify(urls));
+  }
 }
 
 async function verifyTheme(browser) {
@@ -408,12 +399,13 @@ async function verifyTheme(browser) {
   const url = `${BASE}/frames-themes/ballpark/panels/board-1200x260.html?sbport=${WS_PORT}`;
 
   // Nothing to show yet: no empty frame on air
-  const noSb = await browser.newPage({ viewport: { width: 1200, height: 260 } });
-  await noSb.goto(`${BASE}/frames-themes/ballpark/panels/board-1200x260.html?sbport=9`, { waitUntil: 'load' });
+  const noSb = await newPage(browser, { viewport: { width: 1200, height: 260 } });
+  await noSb.routeWebSocket(/.*/, (socket) => socket.close());
+  await noSb.goto(url, { waitUntil: 'load' });
   await sleep(200);
   check('with Streamer.bot off, it paints nothing', !(await noSb.locator('#board').isVisible()));
   await noSb.close();
-  const noState = await browser.newPage({ viewport: { width: 1200, height: 260 } });
+  const noState = await newPage(browser, { viewport: { width: 1200, height: 260 } });
   await noState.routeWebSocket(/.*/, () => {}); // connected, and no payload ever comes
   await noState.goto(url, { waitUntil: 'load' });
   await sleep(600);
@@ -421,7 +413,7 @@ async function verifyTheme(browser) {
   await noState.close();
 
   const errors = [];
-  const page = await browser.newPage({ viewport: { width: 1200, height: 260 } });
+  const page = await newPage(browser, { viewport: { width: 1200, height: 260 } });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/WebSocket/.test(m.text())) errors.push(m.text()); });
   await page.goto(url, { waitUntil: 'load' });
@@ -480,7 +472,7 @@ async function verifyTheme(browser) {
   // CSS-only skins
   const base = await panelColor(page);
   for (const skin of ['crosley', 'led']) {
-    const p = await browser.newPage({ viewport: { width: 1200, height: 260 } });
+    const p = await newPage(browser, { viewport: { width: 1200, height: 260 } });
     await p.goto(`${url}&skin=${skin}`, { waitUntil: 'load' });
     await p.waitForSelector('.bp-name');
     await sleep(150);
@@ -488,7 +480,7 @@ async function verifyTheme(browser) {
     await p.screenshot({ path: resolve(__dirname, `test-render-${skin}.png`) });
     await p.close();
   }
-  const odd = await browser.newPage({ viewport: { width: 1200, height: 260 } });
+  const odd = await newPage(browser, { viewport: { width: 1200, height: 260 } });
   const asked = [];
   odd.on('request', (r) => asked.push(r.url()));
   await odd.goto(`${url}&skin=../../../evil`, { waitUntil: 'load' });
@@ -510,13 +502,15 @@ async function verifyDocs(browser) {
   const theming = await readFile(resolve(__dirname, 'docs/THEMING.md'), 'utf8');
   const example = /```html\r?\n([\s\S]*?)\r?\n```/.exec(theming);
   check('THEMING.md has a complete HTML example', !!example);
-  const dir = resolve(__dirname, 'frames-themes/_doc-test');
+  if (!example) return;
+  const scratch = resolve(__dirname, 'frames-themes/_doc-test');
+  await mkdir(scratch, { recursive: true });
+  const dir = await mkdtemp(resolve(scratch, 'example-'));
   try {
-    await mkdir(dir, { recursive: true });
     await writeFile(resolve(dir, 'board.html'), example[1], 'utf8');
     await mockCmd('t1name', 'Doc Team');
-    const page = await browser.newPage({ viewport: { width: 1000, height: 300 } });
-    await page.goto(`${BASE}/frames-themes/_doc-test/board.html?sbport=${WS_PORT}`, { waitUntil: 'load' });
+    const page = await newPage(browser, { viewport: { width: 1000, height: 300 } });
+    await page.goto(`${BASE}/frames-themes/_doc-test/${basename(dir)}/board.html?sbport=${WS_PORT}`, { waitUntil: 'load' });
     const ran = await page.waitForFunction(() => document.getElementById('board')?.textContent.includes('Doc Team'), null, { timeout: 6000 }).then(() => true).catch(() => false);
     check('the example paints a team name', ran);
     const total = (await state()).teams[0].total;
@@ -525,31 +519,39 @@ async function verifyDocs(browser) {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-  const readme = await readFile(resolve(__dirname, 'README.md'), 'utf8');
-  const missing = TOKENS.filter((t) => !readme.includes('`' + t) && !readme.includes(' ' + t + '`'));
+  verifyReadme(await readFile(resolve(__dirname, 'README.md'), 'utf8'));
+}
+
+function verifyReadme(readme) {
+  const commands = readme.split(/^## Commands\s*$/m)[1]?.split(/^## /m)[0] || '';
+  const tokens = new Set();
+  for (const [, cell] of commands.matchAll(/^\|([^|\r\n]*)\|/gm)) {
+    for (const [, token] of cell.matchAll(/`([^`]+)`/g)) tokens.add(token);
+  }
+  if (/panel-only command,\s*\*\*`setmany`\*\*/.test(commands)) tokens.add('setmany');
+  const missing = TOKENS.filter((t) => !tokens.has(t));
   check('the README mentions every command', missing.length === 0, missing.join(', '));
-  check('the README says to restrict the chat command', /Moderators/.test(readme));
-  check('the README covers keeping the WebSocket on loopback', /127\.0\.0\.1/.test(readme) && /authentication/i.test(readme));
+  const setup = readme.split(/^## Quick start\s*$/m)[1]?.split(/^## /m)[0] || '';
+  check('Quick start restricts !ls to Moderators', /^\d+\. \*\*Chat:\*\* .*?`!ls`.*?permission to \*\*Moderators\*\*/m.test(setup));
+  check('Quick start keeps the WebSocket on loopback', /^\d+\. \*\*WebSocket Server:\*\* .*?authentication \*\*off\*\*.*?keep it bound to `127\.0\.0\.1`/im.test(setup));
 }
 
 async function main() {
   console.log('Frames: real-browser verification\n');
-  let mock, browser;
+  let stopMock, browser;
   try {
-    mock = await startMock();
+    await verifyPanelPort();
+    stopMock = await startMock();
     browser = await launch();
     await verifyPanel(browser);
-    await verifyPanelPort(browser);
-    mock.kill();                 // the theme checks start from a fresh install
-    await sleep(400);
-    mock = await startMock();
+    await stopMock(); // the theme checks start from a fresh install
+    stopMock = await startMock();
     await verifyTheme(browser);
     await verifyDocs(browser);
   } catch (err) {
     check('run completed', false, err.stack || err.message);
   } finally {
-    if (browser) await browser.close();
-    if (mock) mock.kill();
+    try { await browser?.close(); } finally { await stopMock?.(); }
   }
   console.log(`\n${failed ? `${failed} of ${passed + failed} FAILED` : 'ALL GREEN'} (${passed} passed)`);
   process.exit(failed ? 1 : 0);

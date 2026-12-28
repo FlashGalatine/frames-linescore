@@ -14,7 +14,7 @@ It runs baseball-style scoring, where any team can score any number in any innin
 | **Counts** | Ball, Strike and Out, each of which can be switched off or renamed |
 | **State** | Streamer.bot global variables, which persist across restarts |
 | **Control** | chat commands, Stream Deck, hotkeys, and `frames-shared/control.html` |
-| **Needs** | Streamer.bot (built for 1.0.7) and a streaming app with a Chromium browser source. Node.js 18+ only for the no-Streamer.bot mock and the test suites |
+| **Needs** | Streamer.bot (built for 1.0.7) and a streaming app with a Chromium browser source. The optional mock uses Node.js 18+. Use Node.js 20+ for the browser test tools. |
 
 ## Quick start
 
@@ -144,27 +144,17 @@ npm start
 
 `npm start` runs a small mock of Streamer.bot's two servers, so you can develop themes with no setup. Open `http://127.0.0.1:7474/` for the panels.
 
-The test suites:
+For development, use Node.js 20+ and run `npm ci` to install the locked dependencies. The browser checks use a locally installed Edge or Chrome.
 
 ```bash
 npm run verify
-```
-
-```bash
-npm run verify:cs
-```
-
-```bash
-npm i --no-save playwright-core
-```
-
-```bash
 npm run verify:render
 ```
 
-- `verify` runs the scoring rules and the transport against the mock.
-- `verify:cs` (Windows) compiles the **real action files** with `csc.exe` against a fake `CPH`, and runs them through the same scenario table as the mock, so the two can't drift.
-- `verify:render` runs the panel and the theme in Edge or Chrome.
+- `verify` checks both generated files, runs the JavaScript scenarios and tests the transport against the mock. It also runs the C# suite on Windows. Other platforms report the skip on the last line.
+- `npm run verify:cs` runs just the Windows suite. It compiles the **real action files** with `csc.exe` against a fake `CPH` and checks the same [scenarios](test/scenarios.json) as the JavaScript rules. It counts updates from each command separately from the test's own board readback.
+- `verify:render` checks the panel and the theme in a browser. Both this suite and `npm run shots` require free mock ports. They stop if another program owns either port.
+- `npm run shots` writes preview images to a temporary directory and prints its path. Use `npm run shots -- --docs` to replace the four documentation screenshots intentionally.
 
 The actions in `actions/` are generated: edit `actions/src`, then run `node tools/build-actions.mjs`.
 

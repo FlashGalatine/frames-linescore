@@ -2,17 +2,15 @@
 // the REAL frames-shared/panel-core.js under a minimal browser shim, and drives changes
 // the way chat or a Stream Deck would. verify-render.mjs covers real browsers and pixels.
 
-import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
+import { browserMock } from './tools/browser-mock.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CORE = resolve(__dirname, 'frames-shared', 'panel-core.js');
-const HTTP_PORT = Number(process.env.SB_HTTP_PORT) || 7475; // off the SB defaults so it coexists with a running SB
-const WS_PORT = Number(process.env.SB_WS_PORT) || 8081;
-const BASE = `http://127.0.0.1:${HTTP_PORT}`;
+const { base: BASE, ws: WS_PORT, socket: WS_URL, start: startMock } = browserMock(7475, 8081);
 
 let passed = 0, failed = 0;
 function check(name, ok, detail) {
@@ -20,27 +18,8 @@ function check(name, ok, detail) {
   else { failed++; console.log(`  FAIL  ${name}${detail ? ' — ' + detail : ''}`); }
 }
 
-function startMock() {
-  return new Promise((res, rej) => {
-    const child = spawn(process.execPath, ['mock-sb-server.mjs'], {
-      cwd: __dirname, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, SB_HTTP_PORT: String(HTTP_PORT), SB_WS_PORT: String(WS_PORT) },
-    });
-    let out = '';
-    const timer = setTimeout(() => rej(new Error('mock did not start in 8s\n' + out)), 8000);
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (d) => {
-      out += d;
-      if (out.includes('[mock] HTTP') && out.includes('[mock] WS')) { clearTimeout(timer); res(child); }
-    });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (d) => { out += d; });
-    child.on('exit', (code) => { if (code) rej(new Error('mock exited ' + code + '\n' + out)); });
-  });
-}
-
-// Runs the real core under a minimal browser shim. `next()` yields each dispatched detail;
-// `sent` records what the core sent; `offline` reports the body class.
+// Runs the real core under a minimal browser shim. `next()` yields each dispatched detail.
+// Each socket has its own ordered trace so an earlier subscription cannot satisfy a reconnect.
 async function runCore() {
   const q = [];
   let waiter = null;
@@ -58,7 +37,7 @@ async function runCore() {
 
   const listeners = {};
   const window = {
-    __SB_WS_URL: `ws://127.0.0.1:${WS_PORT}/`,
+    __SB_WS_URL: WS_URL,
     addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
     dispatchEvent(evt) { (listeners[evt.type] || []).forEach((fn) => fn(evt)); },
   };
@@ -68,9 +47,16 @@ async function runCore() {
     body: { classList: { toggle(name, on) { if (name === 'offline') offline = on; } } },
     addEventListener: () => {},
   };
-  const sent = [];
+  const sockets = [];
   class RecordingSocket extends WebSocket {
-    send(data) { sent.push(JSON.parse(data)); super.send(data); }
+    constructor(url) {
+      if (url !== WS_URL) throw new Error('Core attempted a connection outside the mock');
+      super(url);
+      this.trace = [];
+      sockets.push(this);
+      this.on('message', (raw) => this.trace.push(JSON.parse(raw.toString())));
+    }
+    send(data) { this.trace.push(JSON.parse(data)); super.send(data); }
   }
   class CustomEvent { constructor(type, init) { this.type = type; this.detail = init && init.detail; } }
 
@@ -80,7 +66,19 @@ async function runCore() {
   const src = await readFile(CORE, 'utf8');
   const fn = new Function('window', 'document', 'location', 'WebSocket', 'CustomEvent', 'URLSearchParams', src);
   fn(window, document, { search: '' }, RecordingSocket, CustomEvent, URLSearchParams);
-  return { next, sent, errors, pending: () => q.length, offline: () => offline };
+  return { next, sockets, errors, pending: () => q.length, offline: () => offline };
+}
+
+function checkSync(label, socket) {
+  const [sub, subscribed, push, queued, event] = socket.trace;
+  check(label + ' subscribes to general.Custom first and receives its reply',
+    sub?.request === 'Subscribe' && sub.id && Array.isArray(sub.events?.general) && sub.events.general.includes('Custom') &&
+    subscribed?.id === sub.id && subscribed.status === 'ok');
+  check(label + ' requests exactly one Push after subscribing and gets the queued reply before state',
+    socket.trace.length === 5 && push?.request === 'DoAction' && push.id && push.id !== sub.id &&
+    push.action?.name === 'Linescore Push' && push.args?.reason === 'overlay-connect' &&
+    queued?.id === push.id && queued.status === 'ok' && queued.args?.queueName === 'Frames' &&
+    queued.args?.actionName === 'Linescore Push' && event?.data?.type === 'linescore:update');
 }
 
 // Which URL the core would dial for a given query, with no real connection made.
@@ -98,19 +96,109 @@ const cmd = (command, value = '', source = '') =>
   fetch(`${BASE}/mock/cmd?command=${encodeURIComponent(command)}&value=${encodeURIComponent(value)}&source=${encodeURIComponent(source)}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function waitFor(condition, label) {
+  const end = Date.now() + 4000;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error('timeout waiting for ' + label);
+    await sleep(10);
+  }
+}
+
+// Keep the measurements scoped to a single socket and a single batch of requests.
+async function verifyActions(socket) {
+  const command = 'Linescore Command', push = 'Linescore Push';
+  let seq = 0;
+  async function batch(calls, expectedEvents) {
+    const first = socket.trace.length;
+    const ids = calls.map(([name, args]) => {
+      const id = 'probe-' + ++seq;
+      socket.send(JSON.stringify({ request: 'DoAction', id, action: { name }, args }));
+      return id;
+    });
+    const incoming = () => socket.trace.slice(first).filter((m) => !m.request);
+    await waitFor(() => {
+      const received = incoming();
+      return ids.every(id => received.some(m => !m.event && m.id === id)) &&
+        received.filter(m => m.event).length >= expectedEvents;
+    }, 'DoAction replies and broadcasts');
+    // Flush any extra frames already sent by the mock before judging this batch.
+    const end = 'end-' + seq;
+    socket.send(JSON.stringify({ request: 'Subscribe', events: { general: ['Custom'] }, id: end }));
+    await waitFor(() => incoming().some(m => m.id === end && m.status === 'ok'), 'end of batch');
+    const frames = incoming().filter(m => m.id !== end);
+    const replies = ids.map((id) => frames.find((m) => !m.event && m.id === id));
+    const broadcasts = frames.filter((m) => m.event);
+    if (frames.length !== ids.length + expectedEvents || broadcasts.length !== expectedEvents) {
+      throw new Error(`Expected ${ids.length} replies and ${expectedEvents} broadcasts, got ${frames.length - broadcasts.length} and ${broadcasts.length}`);
+    }
+    return { frames, replies, broadcasts, events: broadcasts.map((m) => m.data) };
+  }
+  const missing = await batch([['Missing action', {}]], 0);
+  check('unknown action gets an error reply with its request ID',
+    missing.replies[0]?.status === 'error' && missing.replies[0].error === "The action 'Missing action' was not found");
+
+  const refused = await batch([[command, { command: 'invalid' }], [push, {}]], 1);
+  check('an invalid command is queued but only the following Push broadcasts',
+    refused.replies.every((m) => m?.status === 'ok') && refused.events.length === 1 &&
+    refused.frames.indexOf(refused.replies[1]) < refused.frames.indexOf(refused.broadcasts[0]) &&
+    refused.events[0].teams[0].total === 10);
+
+  await batch([[command, { command: 'preset', value: 'baseball' }]], 1);
+  const pair = [[command, { command: 't1+', source: 'panel' }], [command, { command: 't2+', source: 'panel' }]];
+  const serial = await batch(pair, 2);
+  const [one, two] = serial.replies;
+  check('each queued reply echoes the request and precedes its own board update',
+    serial.replies.every((m, i) => m?.status === 'ok' && m.args?.command === pair[i][1].command &&
+      m.args.source === 'panel' && m.args.actionName === command && m.args.queueName === 'Frames' &&
+      m.args.actionId && m.args.runningActionId && Number.isFinite(Date.parse(m.args.actionQueuedAt)) &&
+      serial.frames.indexOf(m) < serial.frames.indexOf(serial.broadcasts[i])) &&
+    one.args.actionId === two.args.actionId && one.args.runningActionId !== two.args.runningActionId);
+  const totals = (events) => events.map((data) => data.teams.map((team) => team.total).join('-')).join(', ');
+  check('blocking queue preserves both edits in order', totals(serial.events) === '1-0, 1-1');
+
+  await fetch(BASE + '/mock/bleed?on=1');
+  const overlap = await batch(pair, 2);
+  const log = await (await fetch(BASE + '/mock/log')).json();
+  check('overlap replies retain the original arguments on Default before either run',
+    overlap.frames.slice(0, 2).every((m, i) => m.args?.queueName === 'Default' && m.args.command === pair[i][1].command));
+  check('both overlapping runs use the later arguments and read the same starting score',
+    log.slice(-2).map((m) => m.command).join(',') === 't2+,t2+' && totals(overlap.events) === '1-2, 1-2');
+  await fetch(BASE + '/mock/bleed?on=0');
+
+  await fetch(BASE + '/mock/push-failure?on=1');
+  const fail = await batch([[push, {}]], 1);
+  check('Push failure after queueing emits linescore:error instead of an update',
+    fail.frames[0]?.status === 'ok' && fail.replies[0]?.args?.queueName === 'Frames' &&
+    fail.events[0]?.type === 'linescore:error' && !!fail.events[0].message);
+  await fetch(BASE + '/mock/push-failure?on=0');
+  const recovered = await batch([[push, {}]], 1);
+  check('Push recovers without losing the board',
+    recovered.events[0]?.type === 'linescore:update' && totals(recovered.events) === '1-2');
+}
+
+async function verifyAssetTypes() {
+  const dir = await mkdtemp(resolve(__dirname, 'frames-themes', '.verify-mime-'));
+  try {
+    for (const ext of ['svg', 'woff2']) {
+      await writeFile(resolve(dir, 'asset.' + ext), 'test');
+      const res = await fetch(`${BASE}/frames-themes/${basename(dir)}/asset.${ext}`);
+      check('.' + ext + ' is served as binary data', res.ok && res.headers.get('content-type') === 'application/octet-stream');
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   console.log('Frames: Streamer.bot seam verification\n');
-  let mock;
+  let stopMock;
   try {
-    mock = await startMock();
+    stopMock = await startMock();
 
     console.log('[1] transport');
     const a = await runCore();
     const sync = await a.next();
-    const sub = a.sent.find((m) => m.request === 'Subscribe');
-    const act = a.sent.find((m) => m.request === 'DoAction');
-    check('subscribes with lowercase general', Array.isArray(sub?.events?.general) && sub.events.general.includes('Custom'), JSON.stringify(sub));
-    check('fires Linescore Push on connect', act?.action?.name === 'Linescore Push', JSON.stringify(act));
+    checkSync('first connection', a.sockets[0]);
     check('fresh sync carries defaults', sync.teams?.[0]?.name === 'Visitor' && sync.columns?.length === 9, JSON.stringify(sync).slice(0, 200));
     check('the connection clears offline', a.offline() === false);
 
@@ -120,6 +208,13 @@ async function main() {
     await cmd('t1win', '', 'panel');
     const u = await a.next();
     check('win reaches the panel', u.teams[0].scores[0] === 10 && u.lead === 0, JSON.stringify(u.teams));
+    await fetch(`${BASE}/mock/drop`);
+    await waitFor(() => a.offline() === true, 'offline status after drop');
+    await cmd('t1name', 'Edited offline');
+    const fresh = await a.next(6500);
+    check('the core reconnects and receives the change made while disconnected',
+      a.sockets.length === 2 && a.offline() === false && fresh.teams[0].name === 'Edited offline');
+    checkSync('reconnection', a.sockets[1]);
 
     console.log('\n[3] mid-match connect');
     const late = await runCore();
@@ -127,13 +222,17 @@ async function main() {
     check('a late panel paints at once', lateSync.teams[0].total === 10 && lateSync.title === 'TEAM BATTLE', JSON.stringify(lateSync).slice(0, 200));
 
     console.log('\n[4] other broadcasts');
-    await sleep(150); // the late panel's sync broadcast reaches this one too; let it land first
+    await a.next(); // the late panel's sync broadcast reaches this one too
     const before = a.pending();
-    await fetch(`${BASE}/mock/raw?json=${encodeURIComponent(JSON.stringify({ type: 'scoreboard:update', player1: {} }))}`);
-    await sleep(150);
+    const raw = async (data) => {
+      const trace = a.sockets[1].trace;
+      const start = trace.length;
+      await fetch(`${BASE}/mock/raw?json=${encodeURIComponent(JSON.stringify(data))}`);
+      await waitFor(() => trace.slice(start).some((m) => m.data?.type === data.type), data.type);
+    };
+    await raw({ type: 'scoreboard:update', player1: {} });
     check('scoreboard:update is ignored', a.pending() === before);
-    await fetch(`${BASE}/mock/raw?json=${encodeURIComponent(JSON.stringify({ type: 'linescore:error', message: 'push failed' }))}`);
-    await sleep(150);
+    await raw({ type: 'linescore:error', message: 'push failed' });
     check('linescore:error reaches the page as its own event', a.errors.at(-1)?.message === 'push failed', JSON.stringify(a.errors));
     check('and never as an update', a.pending() === before);
 
@@ -145,23 +244,26 @@ async function main() {
 
     console.log('\n[6] test routes');
     const log = await (await fetch(`${BASE}/mock/log`)).json();
-    check('/mock/log records commands in order', log.at(-1)?.command === 't1win' && log.at(-1)?.source === 'panel', JSON.stringify(log.slice(-2)));
+    check('/mock/log records commands in order', log.map((entry) => entry.command).join(',') === 'preset,t1win,t1name' &&
+      log[1].source === 'panel', JSON.stringify(log.slice(-3)));
     const state = await (await fetch(`${BASE}/mock/state`)).json();
     check('/mock/state returns the payload', state.type === 'linescore:update' && state.teams[0].total === 10);
     check('unknown command is a 400', (await fetch(`${BASE}/mock/cmd?command=nope`)).status === 400);
-    await fetch(`${BASE}/mock/drop`);
-    await sleep(150);
-    check('/mock/drop takes panels offline', a.offline() === true);
+    await verifyActions(a.sockets[1]);
 
     console.log('\n[7] serving');
     check('panel-core served 200', (await fetch(`${BASE}/frames-shared/panel-core.js`)).status === 200);
     check('control.html served 200', (await fetch(`${BASE}/frames-shared/control.html`)).status === 200);
-    check('the index page lists panels', (await (await fetch(`${BASE}/`)).text()).includes('mock Streamer.bot'));
+    const index = await (await fetch(`${BASE}/`)).text();
+    check('the index links to the control panel and Ballpark on the mock WS port',
+      index.includes(`href="/frames-shared/control.html?sbport=${WS_PORT}"`) &&
+      index.includes(`href="/frames-themes/ballpark/panels/board-1200x260.html?sbport=${WS_PORT}"`));
+    await verifyAssetTypes();
     check('path traversal is refused', (await fetch(`${BASE}/frames-shared/..%2f..%2fpackage.json`)).status === 404);
   } catch (err) {
     check('run completed', false, err.message);
   } finally {
-    if (mock) mock.kill();
+    await stopMock?.();
   }
   console.log(`\n${failed ? `${failed} of ${passed + failed} FAILED` : 'ALL GREEN'}`);
   process.exit(failed ? 1 : 0);
