@@ -1,6 +1,6 @@
 # Frames remediation plan
 
-Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprint 0 verified the queue setup, Sprint 1 strengthened the tests and Sprint 2 corrected the scoring rules. The paired Sprint 3 actions and Sprint 4 panel are ready for use together. **Sprint 5 covers Ballpark.**
+Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprint 0 verified the queue setup, Sprint 1 strengthened the tests and Sprint 2 corrected the scoring rules. The paired Sprint 3 actions and Sprint 4 panel are ready for use together. Sprint 5 completed Ballpark. **Sprint 7 covers the setup walkthrough and documentation.**
 
 ## What the review reproduced
 
@@ -80,6 +80,6 @@ The shared cases now cover `next` through a tie, the 12-column cap, extra labels
 
 ### 5–7. Finish the theme, documentation and release
 
-- **5 · FRM-10** — Fit headings, improve live-cell contrast in Crosley and keep long titles and counts from widening the board. Check all three skins with “SET 10”, an eight-letter label and a 60-character title. Refresh screenshots and check the OBS source after copying `frames-themes`.
+- **5 · FRM-10** — Complete. All three skins passed the heading, contrast and width checks with “SET 10”, “OVERTIME”, a 60-character title and mixed-length counts. The maintainer approved Green, Crosley and LED in OBS. The screenshots were regenerated and the served theme files verified.
 - **6 · FRM-13** — Defer authentication to the shared integration review.
 - **7 · FRM-14** — After Sprints 2–5, verify the README against a clean setup. Cover the 0–99 range, text limits, preset and reset behavior, Windows port overrides, and the actual scope of parity tests. Check SVG and font instructions in [the theming guide](THEMING.md). Run all suites and complete the off-stream setup walkthrough before tagging.
