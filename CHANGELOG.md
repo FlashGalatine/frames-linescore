@@ -4,6 +4,10 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- Setup now puts `Linescore Command` and `Linescore Push` in one dedicated blocking queue to keep simultaneous commands in order. Existing users can assign both actions to the queue without re-pasting either action. The generated headers also explain the moderator permission and the Command Triggered setup for `!ls`.
+
 ### Fixed
 
 - The control panel says when both names are still the defaults, because some themes stay hidden until real team names are set and Show board can look broken.

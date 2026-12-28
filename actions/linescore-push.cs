@@ -5,7 +5,13 @@
 //   1. Streamer.bot -> Actions -> add an action named EXACTLY "Linescore Push" (the name
 //      matters: panel-core.js runs it by name on connect).
 //   2. Add a sub-action: Core -> C# -> Execute C# Code. Paste EVERYTHING below and click
-//      COMPILE. It needs no added references. No trigger is needed.
+//      COMPILE. It needs no added references.
+//   3. Create one blocking queue named Frames. Assign Linescore Command and
+//      Linescore Push to it so overlapping commands cannot mix their arguments.
+//      Leave the global Default queue unchanged.
+//   4. In Commands, create !ls and set its permission to Moderators. On Linescore
+//      Command, add Command Triggered for !ls. Avoid Command Cooldown.
+//      Linescore Push needs no trigger.
 //
 // All scoring rules are worked out here, so themes never compute anything. Any failure
 // is logged and broadcast as { type: "linescore:error", message }.

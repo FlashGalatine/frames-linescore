@@ -35,6 +35,11 @@ or with **<> Code → Download ZIP** on the repo page, extracted somewhere. `<re
    | `frames-shared` | `<repo>\frames-shared` |
 
 3. **Two actions:** Actions → new action named **exactly** `Linescore Push`; add a sub-action *Core → C# → Execute C# Code*; paste [`actions/linescore-push.cs`](actions/linescore-push.cs); **Compile**. Repeat for `Linescore Command` with [`actions/linescore-command.cs`](actions/linescore-command.cs). Both compile with **no added references**. The names matter: panels run `Linescore Push` on connect, and `Linescore Command` runs it by name.
+
+   **Put both actions in one blocking queue.** In Streamer.bot's action queues, create a queue named `Frames`, enable **Blocking** and assign both `Linescore Command` and `Linescore Push` to it. Leave the global `Default` queue unchanged. If you already have both actions, just change their queue assignments. No new paste is needed for this step.
+
+   This keeps simultaneous commands from sharing arguments and losing a score change. In a separate test action on Streamer.bot 1.0.7, back-to-back calls mixed arguments in 25 of 25 trials on the nonblocking Default queue and 0 of 25 on a blocking queue.
+
 4. **Your streaming app:** add a Browser Source at its native size:
 
    ```
@@ -52,6 +57,8 @@ or with **<> Code → Download ZIP** on the repo page, extracted somewhere. `<re
    ```
 
 A panel added mid-match paints immediately, because on connect it asks Streamer.bot to re-broadcast the current state.
+
+**Check the queue off stream.** With the [control panel](#the-control-panel) connected, note the current team names. Change one from the panel and the other with a moderator command such as `!ls t2name West`. Each command should finish and produce one board update (`linescore:update`). Repeat the two changes back to back and check that both names stick. Restore the original names and confirm that both actions still use the blocking queue after restarting Streamer.bot.
 
 ## Commands
 

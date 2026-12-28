@@ -5,7 +5,12 @@
 //   1. Streamer.bot -> Actions -> add an action named EXACTLY "Linescore Command".
 //   2. Add a sub-action: Core -> C# -> Execute C# Code. Paste EVERYTHING below and click
 //      COMPILE. It needs no added references.
-//   3. Commands tab: create !ls, then add it as a TRIGGER on this action.
+//   3. Create one blocking queue named Frames. Assign Linescore Command and
+//      Linescore Push to it so overlapping commands cannot mix their arguments.
+//      Leave the global Default queue unchanged.
+//   4. In Commands, create !ls and set its permission to Moderators. On Linescore
+//      Command, add Command Triggered for !ls. Avoid Command Cooldown.
+//      Linescore Push needs no trigger.
 //
 // It accepts three calling styles, so one action covers chat, Stream Deck and hotkeys:
 //   A) One dispatch command (recommended): "!ls t1win", "!ls t1 3 20".
