@@ -86,23 +86,19 @@ function derive(state) {
   for (let i = 0; i < MAX_COLUMNS; i++) if (cell(0, i) !== null || cell(1, i) !== null) highest = i;
   let shown = Math.max(innings, highest + 1);
 
-  const recorded = (i) => cell(0, i) !== null && cell(1, i) !== null;
-  const allRecorded = (n) => { for (let i = 0; i < n; i++) if (!recorded(i)) return false; return true; };
-  while (allRecorded(shown) && totals[0] === totals[1] && extraOn && shown < MAX_COLUMNS) shown++;
+  // In free entry only Next closes a column, even if both scores are present.
+  const stored = fixed ? null : parseIntStrict(get(state, 'ls.live', '0'));
+  const advanced = stored !== null && stored >= 0 && stored <= MAX_COLUMNS ? Math.min(stored, shown) : 0;
+  const done = (i) => fixed ? cell(0, i) !== null && cell(1, i) !== null : i < advanced;
+  let firstOpen = 0;
+  while (firstOpen < shown && done(firstOpen)) firstOpen++;
+  if (firstOpen === shown && totals[0] === totals[1] && extraOn && shown < MAX_COLUMNS) shown++;
 
-  const over = allRecorded(shown);
+  const over = firstOpen === shown;
+  const live = over ? null : firstOpen;
   const lead = totals[0] > totals[1] ? 0 : totals[1] > totals[0] ? 1 : null;
-  let live = null;
-  if (!over) {
-    if (fixed) {
-      for (let i = 0; i < shown; i++) if (!recorded(i)) { live = i; break; }
-    } else {
-      const stored = parseIntStrict(get(state, 'ls.live', '0'));
-      live = clamp(stored === null ? 0 : stored, 0, shown - 1);
-    }
-  }
   const tiedAtCap = over && totals[0] === totals[1] && extraOn && shown === MAX_COLUMNS;
-  return { innings, fixed, worth, extraWorth, extraOn, cells, cell, totals, shown, over, lead, live, recorded, tiedAtCap };
+  return { innings, fixed, worth, extraWorth, extraOn, cells, cell, totals, shown, over, lead, live, done, tiedAtCap };
 }
 
 function columnWorth(d, i) {
@@ -128,7 +124,7 @@ export function buildPayload(state) {
     columns.push({
       label: columnLabel(state, d, i),
       worth: columnWorth(d, i),
-      state: i === d.live ? 'live' : d.recorded(i) ? 'done' : 'open',
+      state: i === d.live ? 'live' : d.done(i) ? 'done' : 'open',
       extra: i >= d.innings,
     });
   }
@@ -356,7 +352,7 @@ function run(state, token, value, args, d) {
       return { ok: true, warn: false };
     }
     case 'free':
-      state['ls.live'] = String(d.live === null ? d.shown - 1 : d.live);
+      state['ls.live'] = String(d.live === null ? d.shown : d.live);
       state['ls.mode'] = 'free';
       return { ok: true, warn: false };
     case 'extra': {

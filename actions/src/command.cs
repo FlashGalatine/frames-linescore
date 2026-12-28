@@ -116,7 +116,7 @@ public class CPHInline
             }
             case "worth": return Worth(value, ref warning);
             case "free":
-                Set("ls.live", Num(d.Live < 0 ? d.Shown - 1 : d.Live));
+                Set("ls.live", Num(d.Live < 0 ? d.Shown : d.Live));
                 Set("ls.mode", "free");
                 return true;
             case "extra":

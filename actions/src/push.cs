@@ -25,7 +25,7 @@ public class CPHInline
                 if (i > 0) sb.Append(',');
                 sb.Append("{\"label\":").Append(JsonStr(ColumnLabel(d, i)));
                 sb.Append(",\"worth\":").Append(d.Fixed ? Num(ColumnWorth(d, i)) : "null");
-                sb.Append(",\"state\":").Append(i == d.Live ? "\"live\"" : d.Recorded(i) ? "\"done\"" : "\"open\"");
+                sb.Append(",\"state\":").Append(i == d.Live ? "\"live\"" : d.Done(i) ? "\"done\"" : "\"open\"");
                 sb.Append(",\"extra\":").Append(i >= d.Innings ? "true" : "false").Append('}');
             }
             sb.Append(']');
