@@ -4,6 +4,20 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-28
+
+**Existing installations** — Update both generated actions together off stream. Re-paste **Linescore Push** and **Linescore Command**, then use **Save and Compile** for each. Keep both on the blocking Frames queue. This includes the scoring fixes in 0.1.22. Check the highlighted inning on any saved free-entry board.
+
+### Fixed
+
+- Only chat commands with a nonblank `commandId` participate in the 30-second repeat guard. Quick Stream Deck, hotkey and panel inputs can score independently. The installed action ignores test clocks and Command Cooldown triggers.
+- Names, titles and labels have consistent limits across direct edits and `setmany`. A warning identifies shortened fields.
+- Command reports exceptions and failed Push calls. A saved score whose update failed has a distinct warning to prevent duplicate entry.
+
+### Added
+
+- Commands with a request ID now return a matching `linescore:ack` with the outcome and message. The panel will use these acknowledgements in Sprint 4.
+
 ## [0.1.22] - 2026-12-28
 
 **Existing installations** — Both generated actions changed. Keep the current pair until Sprint 3, then re-paste **Linescore Command** and **Linescore Push** together off stream. Save and compile each action.

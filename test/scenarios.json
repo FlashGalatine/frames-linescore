@@ -1,5 +1,22 @@
 [
  {
+  "name": "ignore-command-cooldown",
+  "steps": [
+   { "cmd": "!ls", "args": { "__source": "CommandCooldown", "commandId": "ls", "input0": "t1+", "rawInput": "t1+" }, "warn": true, "unchanged": true },
+   { "cmd": "!ls", "args": { "__source": "CommandTriggered", "commandId": "ls", "input0": "t1+", "rawInput": "t1+" }, "expect": { "teams": [{ "scores": [1] }] } },
+   { "cmd": "reset", "args": { "__source": "CommandCooldown", "rid": "cooldown" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "panel-receipts",
+  "steps": [
+   { "cmd": "t2-", "source": "panel", "args": { "rid": "bad-1" }, "unchanged": true, "warn": true },
+   { "cmd": "t1+", "source": "panel", "args": { "rid": "ok \"a\"\\\n🎛" }, "expect": { "teams": [{ "scores": [1] }] } },
+   { "cmd": "undo", "source": "panel", "args": { "rid": "undo" }, "expect": { "teams": [{ "scores": [null] }] } },
+   { "cmd": "undo", "source": "panel", "args": { "rid": "no history" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
   "name": "sfl-full-run",
   "steps": [
    {
@@ -1650,29 +1667,34 @@
    },
    {
     "cmd": "t1win",
+    "args": { "commandId": "chat" },
     "now": 0,
     "live": 1
    },
    {
     "cmd": "t1win",
+    "args": { "commandId": "chat" },
     "now": 2000,
     "warn": true,
     "unchanged": true
    },
    {
     "cmd": "t2win",
+    "args": { "commandId": "chat" },
     "now": 3000,
     "warn": true,
     "unchanged": true
    },
    {
     "cmd": "t1win",
+    "args": { "commandId": "chat" },
     "now": 29999,
     "warn": true,
     "unchanged": true
    },
    {
     "cmd": "t1win",
+    "args": { "commandId": "chat" },
     "now": 30000,
     "live": 2,
     "expect": {
@@ -1697,14 +1719,17 @@
    },
    {
     "cmd": "t1win",
+    "args": { "commandId": "chat" },
     "now": 0
    },
    {
     "cmd": "undo",
+    "args": { "commandId": "chat" },
     "now": 100
    },
    {
     "cmd": "t2win",
+    "args": { "commandId": "chat" },
     "now": 200,
     "expect": {
      "teams": [
@@ -1750,24 +1775,24 @@
   "name": "spaced-guard-stamp-is-ignored",
   "seed": { "ls.lastnext": " 1000 " },
   "steps": [
-   { "cmd": "next", "now": 1500, "live": 1 }
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 1500, "live": 1 }
   ]
  },
  {
   "name": "unreadable-clock-uses-real-time",
   "seed": { "ls.lastnext": "1000" },
   "steps": [
-   { "cmd": "next", "now": "1e3", "live": 1 },
-   { "cmd": "next", "now": "unreadable", "warn": true, "unchanged": true }
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": "1e3", "live": 1 },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": "unreadable", "warn": true, "unchanged": true }
   ]
  },
  {
   "name": "guard-checks-int64-without-rounding",
   "seed": { "ls.lastnext": "9223372036854745807" },
   "steps": [
-   { "cmd": "next", "now": "9223372036854775806", "warn": true, "unchanged": true },
-   { "cmd": "next", "now": "9223372036854775807", "live": 1 },
-   { "cmd": "next", "now": "9223372036854775808", "live": 2 }
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": "9223372036854775806", "warn": true, "unchanged": true },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": "9223372036854775807", "live": 1 },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": "9223372036854775808", "live": 2 }
   ]
  },
  {
@@ -1794,6 +1819,120 @@
    { "cmd": "t1", "value": "3 20", "expect": { "teams": [{ "scores": [null, null, 20] }] } },
    { "cmd": "t1 3 1", "value": "3 2", "args": { "rawInput": "3 3" }, "expect": { "teams": [{ "scores": [null, null, 2] }] } },
    { "cmd": "t1", "value": "", "args": { "rawInput": "3 4" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "team-and-title-limits",
+  "steps": [
+   { "cmd": "t1name", "value": "Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "teams": [{ "name": "Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "t1name", "value": "Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "teams": [{ "name": "Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "t2name", "value": "Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "teams": [{}, { "name": "Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "t2name", "value": "Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "teams": [{}, { "name": "Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "title", "value": "Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "title": "Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" } },
+   { "cmd": "title", "value": "Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "title": "Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" } }
+  ]
+ },
+ {
+  "name": "label-limits",
+  "steps": [
+   { "cmd": "collabel", "value": "Setaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "settings": { "colLabel": "Setaaaaaaaaaaaaaaaaaaaa!" } } },
+   { "cmd": "collabel", "value": "Setbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "settings": { "colLabel": "Setbbbbbbbbbbbbbbbbbbbb!" } } },
+   { "cmd": "extralabel", "value": "OTaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "settings": { "extraLabel": "OTaaaaaaaaaaaaaaaaaaaaa!" } } },
+   { "cmd": "extralabel", "value": "OTbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "settings": { "extraLabel": "OTbbbbbbbbbbbbbbbbbbbbb!" } } },
+   { "cmd": "totallabel", "value": "PTSaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "totalLabel": "PTSaaaaaaaaaaaaaaaaaaaa!" } },
+   { "cmd": "totallabel", "value": "PTSbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "totalLabel": "PTSbbbbbbbbbbbbbbbbbbbb!" } }
+  ]
+ },
+ {
+  "name": "count-name-limits",
+  "steps": [
+   { "cmd": "ball", "value": "name Ball\naaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "labels": [{ "name": "Ball\naaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "ball", "value": "name Ball\nbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "labels": [{ "name": "Ball\nbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "strike", "value": "name Kaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "labels": [{}, { "name": "Kaaaaaaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "strike", "value": "name Kbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "labels": [{}, { "name": "Kbbbbbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "out", "value": "name Outaaaaaaaaaaaaaaaaaaaa🥊", "warn": false, "expect": { "labels": [{}, {}, { "name": "Outaaaaaaaaaaaaaaaaaaaa🥊" }] } },
+   { "cmd": "out", "value": "name Outbbbbbbbbbbbbbbbbbbbb🥊X", "warn": true, "expect": { "labels": [{}, {}, { "name": "Outbbbbbbbbbbbbbbbbbbbb🥊" }] } }
+  ]
+ },
+ {
+  "name": "setmany-text-limits",
+  "steps": [
+   {
+    "cmd": "setmany", "warn": false,
+    "args": {
+     "t1name": " Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa! ",
+     "t2name": " Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa! ",
+     "title": " Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa! ",
+     "collabel": " Setaaaaaaaaaaaaaaaaaaaa! ",
+     "extralabel": " OTaaaaaaaaaaaaaaaaaaaaa! ",
+     "totallabel": " PTSaaaaaaaaaaaaaaaaaaaa! ",
+     "ballname": " Ball\naaaaaaaaaaaaaaaaaa! ",
+     "strikename": " Kaaaaaaaaaaaaaaaaaaaaaa! ",
+     "outname": " Outaaaaaaaaaaaaaaaaaaaa🥊 "
+    },
+    "expect": {
+     "teams": [{ "name": "Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }, { "name": "Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }],
+     "title": "Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!",
+     "settings": { "colLabel": "Setaaaaaaaaaaaaaaaaaaaa!", "extraLabel": "OTaaaaaaaaaaaaaaaaaaaaa!" },
+     "totalLabel": "PTSaaaaaaaaaaaaaaaaaaaa!",
+     "labels": [{ "name": "Ball\naaaaaaaaaaaaaaaaaa!" }, { "name": "Kaaaaaaaaaaaaaaaaaaaaaa!" }, { "name": "Outaaaaaaaaaaaaaaaaaaaa🥊" }]
+    }
+   },
+   {
+    "cmd": "setmany", "warn": true,
+    "args": {
+     "t1name": " Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "t2name": " Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "title": " Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "collabel": " Setbbbbbbbbbbbbbbbbbbbb!X ",
+     "extralabel": " OTbbbbbbbbbbbbbbbbbbbbb!X ",
+     "totallabel": " PTSbbbbbbbbbbbbbbbbbbbb!X ",
+     "ballname": " Ball\nbbbbbbbbbbbbbbbbbb!X ",
+     "strikename": " Kbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "outname": " Outbbbbbbbbbbbbbbbbbbbb🥊X "
+    },
+    "expect": {
+     "teams": [{ "name": "Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }, { "name": "Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }],
+     "title": "Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!",
+     "settings": { "colLabel": "Setbbbbbbbbbbbbbbbbbbbb!", "extraLabel": "OTbbbbbbbbbbbbbbbbbbbbb!" },
+     "totalLabel": "PTSbbbbbbbbbbbbbbbbbbbb!",
+     "labels": [{ "name": "Ball\nbbbbbbbbbbbbbbbbbb!" }, { "name": "Kbbbbbbbbbbbbbbbbbbbbbb!" }, { "name": "Outbbbbbbbbbbbbbbbbbbbb🥊" }]
+    }
+   }
+  ]
+ },
+ {
+  "name": "setmany-keeps-warning-and-short-fields",
+  "steps": [
+   {
+    "cmd": "setmany", "warn": true,
+    "args": {
+     "collabel": "1234567890123456789012345",
+     "outname": "OUT"
+    },
+    "expect": {
+     "settings": { "colLabel": "123456789012345678901234" },
+     "labels": [{}, {}, { "name": "OUT" }]
+    }
+   }
+  ]
+ },
+ {
+  "name": "auto-typed-numeric-arguments",
+  "steps": [
+   { "cmd": "innings", "value": 3, "columns": 3, "warn": false },
+   { "cmd": "t1name", "value": 3, "warn": false, "expect": { "teams": [{ "name": "3" }] } },
+   {
+    "cmd": "setmany", "warn": false,
+    "args": {
+     "title": 0,
+     "t2name": 42
+    },
+    "expect": {
+     "title": "0",
+     "teams": [{}, { "name": "42" }]
+    }
+   }
   ]
  },
  {
@@ -1932,28 +2071,11 @@
  {
   "name": "panel-after-chat-win",
   "steps": [
-   {
-    "cmd": "preset",
-    "value": "sfl"
-   },
-   {
-    "cmd": "t1win",
-    "now": 0,
-    "live": 1
-   },
-   {
-    "cmd": "t1win",
-    "now": 1000,
-    "source": "panel",
-    "warn": true,
-    "unchanged": true
-   },
-   {
-    "cmd": "t1win",
-    "now": 30000,
-    "source": "panel",
-    "live": 2
-   }
+   { "cmd": "preset", "value": "sfl" },
+   { "cmd": "t1win", "args": { "commandId": "chat" }, "now": 0, "live": 1 },
+   { "cmd": "t1win", "source": "panel", "now": 1000, "live": 2 },
+   { "cmd": "t2win", "args": { "commandId": "chat" }, "now": 29999, "warn": true, "unchanged": true },
+   { "cmd": "t2win", "args": { "commandId": "chat" }, "now": 30000, "live": 3 }
   ]
  },
  {
@@ -2002,129 +2124,76 @@
  {
   "name": "chat-after-panel-win",
   "steps": [
-   {
-    "cmd": "preset",
-    "value": "sfl"
-   },
-   {
-    "cmd": "t1win",
-    "now": 0,
-    "source": "panel"
-   },
-   {
-    "cmd": "t2win",
-    "now": 1000,
-    "warn": true,
-    "unchanged": true
-   }
+   { "cmd": "preset", "value": "sfl" },
+   { "cmd": "t1win", "source": "panel", "now": 0, "live": 1 },
+   { "cmd": "t2win", "args": { "commandId": "chat" }, "now": 1000, "live": 2 },
+   { "cmd": "t1win", "args": { "commandId": "chat" }, "now": 2000, "warn": true, "unchanged": true }
   ]
  },
  {
   "name": "chat-double-undo",
   "steps": [
-   {
-    "cmd": "preset",
-    "value": "sfl"
-   },
-   {
-    "cmd": "t1win",
-    "source": "panel"
-   },
-   {
-    "cmd": "t1win",
-    "source": "panel"
-   },
-   {
-    "cmd": "t1win",
-    "source": "panel"
-   },
-   {
-    "cmd": "undo",
-    "now": 0,
-    "expect": {
-     "teams": [
-      {
-       "total": 20
-      }
-     ]
-    }
-   },
-   {
-    "cmd": "undo",
-    "now": 1000,
-    "warn": true,
-    "unchanged": true
-   },
-   {
-    "cmd": "undo",
-    "now": 1500,
-    "source": "panel",
-    "warn": true,
-    "unchanged": true
-   },
-   {
-    "cmd": "undo",
-    "now": 30000,
-    "expect": {
-     "teams": [
-      {
-       "total": 10
-      }
-     ]
-    }
-   },
-   {
-    "cmd": "undo",
-    "now": 60000,
-    "source": "panel",
-    "expect": {
-     "teams": [
-      {
-       "total": 0
-      }
-     ]
-    }
-   }
+   { "cmd": "preset", "value": "sfl" },
+   { "cmd": "t1win", "source": "panel" },
+   { "cmd": "t1win", "source": "panel" },
+   { "cmd": "t1win", "source": "panel" },
+   { "cmd": "undo", "args": { "commandId": "chat" }, "now": 0, "expect": { "teams": [{ "total": 20 }] } },
+   { "cmd": "undo", "args": { "commandId": "chat" }, "now": 1000, "warn": true, "unchanged": true },
+   { "cmd": "undo", "source": "panel", "now": 1500, "expect": { "teams": [{ "total": 10 }] } },
+   { "cmd": "undo", "args": { "commandId": "chat" }, "now": 29999, "warn": true, "unchanged": true },
+   { "cmd": "undo", "args": { "commandId": "chat" }, "now": 30000, "expect": { "teams": [{ "total": 0 }] } }
   ]
  },
  {
   "name": "chat-double-next",
   "steps": [
-   {
-    "cmd": "next",
-    "now": 0,
-    "live": 1
-   },
-   {
-    "cmd": "next",
-    "now": 1000,
-    "warn": true,
-    "unchanged": true
-   },
-   {
-    "cmd": "next",
-    "now": 30000,
-    "live": 2
-   },
-   {
-    "cmd": "next",
-    "now": 30100,
-    "source": "panel",
-    "warn": true,
-    "unchanged": true
-   },
-   {
-    "cmd": "next",
-    "now": 60000,
-    "source": "panel",
-    "live": 3
-   },
-   {
-    "cmd": "next",
-    "now": 60100,
-    "source": "panel",
-    "live": 4
-   }
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 0, "live": 1 },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 1000, "warn": true, "unchanged": true },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 30000, "live": 2 },
+   { "cmd": "next", "source": "panel", "now": 30100, "live": 3 },
+   { "cmd": "next", "source": "panel", "now": 30200, "live": 4 },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 59999, "warn": true, "unchanged": true },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 60000, "live": 5 }
+  ]
+ },
+ {
+  "name": "stream-deck-can-undo-three-scoring-mistakes",
+  "steps": [
+   { "cmd": "t1+" },
+   { "cmd": "t1+" },
+   { "cmd": "t1+" },
+   { "cmd": "undo", "now": 10, "expect": { "teams": [{ "total": 2 }] } },
+   { "cmd": "undo", "now": 20, "expect": { "teams": [{ "total": 1 }] } },
+   { "cmd": "undo", "now": 30, "expect": { "teams": [{ "scores": [null] }] } }
+  ]
+ },
+ {
+  "name": "hotkeys-and-stream-deck-do-not-reset-chat-timer",
+  "steps": [
+   { "cmd": "next", "args": { "__source": "Hotkey" }, "now": 50, "live": 1 },
+   { "cmd": "next", "args": { "__source": "Hotkey" }, "now": 60, "live": 2 },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 100, "live": 3 },
+   { "cmd": "next", "now": 150, "live": 4 },
+   { "cmd": "next", "args": { "__source": "Hotkey" }, "now": 200, "live": 5 },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 30099, "warn": true, "unchanged": true },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 30100, "live": 6 }
+  ]
+ },
+ {
+  "name": "nonempty-command-id-determines-chat",
+  "steps": [
+   { "cmd": "next", "args": { "commandId": "" }, "now": 100, "live": 1 },
+   { "cmd": "next", "args": { "commandId": "   " }, "now": 110, "live": 2 },
+   { "cmd": "next", "source": "panel", "args": { "commandId": "dispatch" }, "now": 120, "live": 3 },
+   { "cmd": "next", "source": "panel", "args": { "commandId": "dedicated" }, "now": 130, "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "chat-ignores-a-legacy-panel-stamp",
+  "seed": { "ls.lastnext": "1000", "ls.lastnextfrom": "panel" },
+  "steps": [
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 1100, "live": 1 },
+   { "cmd": "next", "args": { "commandId": "chat" }, "now": 1200, "warn": true, "unchanged": true }
   ]
  },
  {
@@ -2132,16 +2201,19 @@
   "steps": [
    {
     "cmd": "next",
+    "args": { "commandId": "chat" },
     "now": 0,
     "live": 1
    },
    {
     "cmd": "undo",
+    "args": { "commandId": "chat" },
     "now": 100,
     "live": 0
    },
    {
     "cmd": "next",
+    "args": { "commandId": "chat" },
     "now": 200,
     "live": 1
    }

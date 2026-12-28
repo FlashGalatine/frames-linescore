@@ -7,16 +7,25 @@ using System.Globalization;
 public class FakeCph
 {
     public Dictionary<string, object> Globals = new Dictionary<string, object>();
-    public Dictionary<string, string> Args = new Dictionary<string, string>();
+    public Dictionary<string, object> Args = new Dictionary<string, object>();
     public List<string> Broadcasts = new List<string>();
     public int Warns;
     public bool ThrowOnGet;
     public bool ThrowOnNextBroadcast;
+    public bool ThrowOnSet;
+    public bool ThrowOnRun;
+    public bool RejectRun;
 
     public bool TryGetArg<T>(string key, out T value)
     {
-        string v;
-        if (Args.TryGetValue(key, out v)) { value = (T)(object)v; return true; }
+        object v;
+        if (Args.TryGetValue(key, out v))
+        {
+            // Streamer.bot 1.0.7 returns text for an Auto Type Int64 read as a string.
+            if (v is long && typeof(T) == typeof(string)) v = Convert.ToString(v, CultureInfo.InvariantCulture);
+            value = (T)v;
+            return true;
+        }
         value = default(T);
         return false;
     }
@@ -32,12 +41,15 @@ public class FakeCph
 
     public void SetGlobalVar(string key, object value, bool persisted)
     {
+        if (ThrowOnSet) throw new InvalidOperationException("forced write failure");
         Globals[key] = Convert.ToString(value, CultureInfo.InvariantCulture);
     }
 
     public bool RunAction(string name)
     {
         if (name != "Linescore Push") throw new InvalidOperationException("unexpected action: " + name);
+        if (ThrowOnRun) throw new InvalidOperationException("forced invocation failure");
+        if (RejectRun) return false;
         return new Push.CPHInline().Execute();
     }
 
@@ -57,4 +69,5 @@ public static class World
 
 // Streamer.bot gives CPHInline its CPH member; here each namespace's partial class does.
 namespace Command { public partial class CPHInline { public FakeCph CPH { get { return World.Cph; } } } }
+namespace ProductionCommand { public partial class CPHInline { public FakeCph CPH { get { return World.Cph; } } } }
 namespace Push { public partial class CPHInline { public FakeCph CPH { get { return World.Cph; } } } }

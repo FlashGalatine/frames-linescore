@@ -5,8 +5,10 @@
 //   SEEDINT key value         sets a global variable to a number, not a string
 //   THROW 1|0                 makes GetGlobalVar throw (or stop throwing)
 //   FAILBROADCAST             makes the next broadcast throw
+//   FAILSET / FAILRUN         makes a write / RunAction throw
+//   NORUN                     makes RunAction return false without starting Push
 //   PUSH                      runs Linescore Push
-//   RUN   name:value ...       runs Linescore Command with those args
+//   RUN   name:value[:i64] ... runs Linescore Command with string or Int64 args
 // After PUSH and RUN: P  <Execute result>  <warn count>  <board>  <hidden state>  [broadcast ...]
 // The last fields contain ONLY messages from the action under test, in order.
 using System;
@@ -31,7 +33,9 @@ public static class Driver
     {
         cph.Warns = 0;
         cph.Broadcasts.Clear();
-        bool ok = command ? new Command.CPHInline().Execute() : new Push.CPHInline().Execute();
+        bool ok = !command ? new Push.CPHInline().Execute()
+            : cph.Args.Remove("_productionClock") ? new ProductionCommand.CPHInline().Execute()
+            : new Command.CPHInline().Execute();
         int warns = cph.Warns;
         string hidden = HiddenState(cph);
         string[] messages = cph.Broadcasts.ToArray();
@@ -64,6 +68,9 @@ public static class Driver
                 case "SEEDINT": cph.Globals[Unb64(f[1])] = int.Parse(Unb64(f[2])); break;
                 case "THROW": cph.ThrowOnGet = f[1] == "1"; break;
                 case "FAILBROADCAST": cph.ThrowOnNextBroadcast = true; break;
+                case "FAILSET": cph.ThrowOnSet = true; break;
+                case "FAILRUN": cph.ThrowOnRun = true; break;
+                case "NORUN": cph.RejectRun = true; break;
                 case "PUSH": Execute(cph, false); break;
                 case "RUN":
                 {
@@ -71,7 +78,9 @@ public static class Driver
                     for (int i = 1; i < f.Length; i++)
                     {
                         string[] kv = f[i].Split(':');
-                        cph.Args[Unb64(kv[0])] = Unb64(kv[1]);
+                        string value = Unb64(kv[1]);
+                        cph.Args[Unb64(kv[0])] = kv.Length == 3 && kv[2] == "i64"
+                            ? (object)long.Parse(value, System.Globalization.CultureInfo.InvariantCulture) : value;
                     }
                     Execute(cph, true);
                     break;

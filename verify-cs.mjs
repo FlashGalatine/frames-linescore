@@ -60,9 +60,12 @@ process.on('exit', () => {
   catch (error) { console.warn(`Could not remove ${work}: ${error.message}`); }
 });
 const compileFiles = [];
-for (const [ns, src] of Object.entries(sources)) {
-  const file = join(work, FILES[ns]);
-  writeFileSync(file, `namespace ${ns} {\n${src.replace('public class CPHInline', 'public partial class CPHInline')}\n}\n`, 'utf8');
+// Compile both versions of Command in the same driver. Only the scenario copy
+// can read a supplied clock. The pasteable copy must always use real time.
+for (const [ns, src] of Object.entries({ ...sources, ProductionCommand: sources.Command })) {
+  const file = join(work, ns + '.cs');
+  const define = ns === 'Command' ? '#define FRAMES_TEST_CLOCK\n' : '';
+  writeFileSync(file, `${define}namespace ${ns} {\n${src.replace('public class CPHInline', 'public partial class CPHInline')}\n}\n`, 'utf8');
   compileFiles.push(file);
 }
 compileFiles.push(join(ROOT, 'test/cs/FakeCph.cs'), join(ROOT, 'test/cs/Driver.cs'));
@@ -77,7 +80,8 @@ check(warnings.length === 0, 'compiles with no warnings', warnings.slice(0, 8).j
 // independent board snapshot, so reading back the board cannot hide a missed Push.
 const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');
 const unb64 = (s) => Buffer.from(s, 'base64').toString('utf8');
-const run = (args) => ['RUN', ...Object.entries(args).map(([k, v]) => `${b64(k)}:${b64(v)}`)].join('\t');
+const run = (args) => ['RUN', ...Object.entries(args).map(([k, v]) =>
+  `${b64(k)}:${b64(v)}${Number.isSafeInteger(v) ? ':i64' : ''}`)].join('\t');
 const seed = (k, v) => `SEED\t${b64(k)}\t${b64(v)}`;
 
 function decode(line) {
@@ -91,13 +95,15 @@ function decode(line) {
   };
 }
 
-function commandEffects({ok, messages, payload}) {
+function commandEffects({ok, messages, payload}, rid) {
   const updates = messages.filter(m => m.type === 'linescore:update');
   const errors = messages.filter(m => m.type === 'linescore:error');
   const acks = messages.filter(m => m.type === 'linescore:ack');
   const other = messages.length - updates.length - errors.length - acks.length;
-  if (updates.length !== Number(ok) || errors.length || acks.length || other)
-    return `Execute() returned ${ok}, expected ${Number(ok)} linescore:update only, got ${updates.length} updates, ${errors.length} errors, ${acks.length} acks, ${other} other`;
+  if (updates.length !== Number(ok) || errors.length || acks.length !== Number(!!rid) || other)
+    return `Execute() returned ${ok}, got ${updates.length} updates, ${errors.length} errors, ${acks.length} acks, ${other} other`;
+  if (rid && (acks[0].rid !== rid || acks[0].ok !== ok || typeof acks[0].message !== 'string' ||
+      (!ok && !acks[0].message.trim()))) return 'acknowledgement has the wrong ID, outcome or message';
   if (ok && !isDeepStrictEqual(updates[0], payload)) return 'broadcast differs from board readback';
   return null;
 }
@@ -116,7 +122,7 @@ for (const scenario of scenarios) {
     for (const [i, step] of scenario.steps.entries()) {
       const out = results[i + 1];
       if (!step.cmd && (!out.ok || out.payload.type !== 'linescore:update')) return `step ${i}: Push failed`;
-      const wrong = (step.cmd && commandEffects(out)) || checkStep(step, out.payload, out.warns > 0, previous.payload,
+      const wrong = (step.cmd && commandEffects(out, step.args?.rid)) || checkStep(step, out.payload, out.warns > 0, previous.payload,
         { ok: out.ok, hidden: out.hidden, previousHidden: previous.hidden });
       if (wrong) return `step ${i} (${step.cmd || 'no command'} ${step.value ?? ''}): ${wrong}`;
       previous = out;
@@ -135,6 +141,10 @@ function single(name, lines, test) {
   } });
 }
 
+single('production ignores an injected _now on chat commands',
+  [run({ command: 'next', commandId: 'chat', _now: '0', _productionClock: '1' })],
+  (p, out) => p.columns[1].state === 'live' && Number(out.hidden['ls.lastnext']) > 0);
+
 // 5. JSON round trip: awkward team names survive exactly.
 for (const name of ['Team "East" \\ Coast', 'Line\nBreak', 'Tab\there', 'NFC | Phoxx', 'Ünï 🥊 名前', 'ends with \\']) {
   single(`JSON round trip: ${JSON.stringify(name)}`, [run({ command: 'setmany', t1name: name })], p => p.teams[0].name === name);
@@ -151,6 +161,35 @@ single('a push failure broadcasts linescore:error', ['FAILBROADCAST', 'PUSH'],
   p => p.type === 'linescore:error' && typeof p.message === 'string');
 single('a push failure logs once and returns false', ['FAILBROADCAST', 'PUSH'],
   (p, out) => !out.ok && out.warns === 1 && out.messages.length === 1);
+
+// A failed delivery after Apply must never make a client repeat a saved edit.
+for (const fault of ['NORUN', 'FAILRUN', 'FAILSET', 'FAILBROADCAST']) {
+  const saved = fault !== 'FAILSET';
+  cases.push({
+    name: 'Command reports ' + fault + ' separately from a refusal',
+    lines: [fault, run({ command: 't1+', rid: 'test' })],
+    verify([out]) {
+      // A nested Push can report its own error before Command sees the false return.
+      const errors = out.messages.slice(0, -1);
+      const ack = out.messages.at(-1);
+      if (out.ok || !out.warns || !errors.length || errors.some(m => m.type !== 'linescore:error' || !m.message) ||
+          ack?.type !== 'linescore:ack' || ack.rid !== 'test' || ack.ok !== saved ||
+          ack.message !== errors.at(-1).message || (saved && !/saved/i.test(ack.message)) ||
+          out.payload.teams[0].total !== Number(saved)) return JSON.stringify(out.messages);
+    },
+  });
+}
+
+cases.push({
+  name: 'batch acknowledgement names each shortened field',
+  lines: [run({ command: 'setmany', rid: 'limit', title: 'A'.repeat(81), ballname: 'B'.repeat(25) })],
+  verify([out]) {
+    const wrong = commandEffects(out, 'limit');
+    if (wrong) return wrong;
+    const ack = out.messages.find(m => m.type === 'linescore:ack');
+    if (!out.ok || !out.warns || !/title.*80.*ball.*24/.test(ack.message)) return JSON.stringify(ack);
+  },
+});
 
 const input = cases.flatMap(({ lines }) => ['RESET', ...lines]).join('\n') + '\n';
 const driver = spawnSync(exe, [], { input, encoding: 'utf8', maxBuffer: 1 << 26, timeout: 60000 });

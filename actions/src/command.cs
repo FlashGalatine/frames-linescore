@@ -19,6 +19,57 @@ public class CPHInline
 
     public bool Execute()
     {
+        string rid = null, message = null;
+        bool saved = false;
+        try
+        {
+            rid = Arg("rid", null);
+            if (Arg("__source", "") == "CommandCooldown")
+            {
+                message = "Ignored Command Cooldown. Use Command Triggered.";
+                CPH.LogWarn("[Linescore Command] " + message);
+                return false;
+            }
+
+            saved = ProcessCommand(ref message);
+            if (!saved) return false;
+            if (CPH.RunAction("Linescore Push")) return true;
+            message = SavedWithoutPush;
+            ReportError(message);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            message = saved ? SavedWithoutPush : "Command failed. Check the board before trying again.";
+            ReportError(message, ex);
+            return false;
+        }
+        finally
+        {
+            // ok means Apply succeeded, even if the subsequent Push failed. Never
+            // tell an operator to repeat a saved score or send a second receipt.
+            if (!string.IsNullOrEmpty(rid))
+                Notify("{\"type\":\"linescore:ack\",\"rid\":" + JsonStr(rid) +
+                    ",\"ok\":" + (saved ? "true" : "false") + ",\"message\":" + JsonStr(message) + "}");
+        }
+    }
+
+    const string SavedWithoutPush = "Saved, but Linescore Push failed. Refresh the board without repeating the command.";
+
+    void ReportError(string message, Exception ex = null)
+    {
+        CPH.LogWarn("[Linescore Command] " + message + (ex == null ? "" : " " + ex));
+        Notify("{\"type\":\"linescore:error\",\"message\":" + JsonStr(message) + "}");
+    }
+
+    void Notify(string json)
+    {
+        try { CPH.WebsocketBroadcastJson(json); }
+        catch (Exception ex) { CPH.LogWarn("[Linescore Command] Could not send notification: " + ex); }
+    }
+
+    bool ProcessCommand(ref string warning)
+    {
         // 1) Token: prefer the `command` arg (chat match or Stream Deck), strip a
         //    leading prefix like '!', and take just the first word.
         string cmdArg = (Arg("command", "") ?? "").Trim();
@@ -48,19 +99,15 @@ public class CPHInline
         CPH.LogInfo("[Linescore Command] token='" + token + "' value='" + value + "'");
 
         Derived before = Derive();
-        string warning = null;
         if (!Apply(token, value, before, ref warning))
         {
-            CPH.LogWarn("[Linescore Command] ignored: '" + token + " " + value + "' — " + (warning ?? "not a command this can do now"));
+            warning = warning ?? "not a command this can do now";
+            CPH.LogWarn("[Linescore Command] ignored: '" + token + " " + value + "' — " + warning);
             return false;
         }
-        if (warning != null) CPH.LogWarn("[Linescore Command] " + warning);
         if (!before.TiedAtCap && Derive().TiedAtCap)
-            CPH.LogWarn("[Linescore Command] still tied at the " + MaxColumns + "-column cap: no more columns, so it stands as a draw.");
-
-        // Same action the overlay's DoAction-on-connect fires, so live edits and sync
-        // share one code path.
-        CPH.RunAction("Linescore Push");
+            warning = "Still tied at the " + MaxColumns + "-column cap. The result is a draw.";
+        if (warning != null) CPH.LogWarn("[Linescore Command] " + warning);
         return true;
     }
 
@@ -102,8 +149,10 @@ public class CPHInline
                 KeepUndo(snap);
                 return true;
             }
-            case "t1name": Set("ls.t1name", value); return true;
-            case "t2name": Set("ls.t2name", value); return true;
+            case "t1name": case "t2name": case "title":
+            case "collabel": case "extralabel": case "totallabel":
+                SetText("ls." + token, value, ref warning);
+                return true;
             case "innings":
             {
                 int n;
@@ -132,10 +181,6 @@ public class CPHInline
                 Set("ls.extra", v);
                 return true;
             }
-            case "title": Set("ls.title", value); return true;
-            case "collabel": Set("ls.collabel", value); return true;
-            case "extralabel": Set("ls.extralabel", value); return true;
-            case "totallabel": Set("ls.totallabel", value); return true;
             case "preset":
             {
                 string which = value.ToLowerInvariant();
@@ -177,22 +222,24 @@ public class CPHInline
         return true;
     }
 
-    // Two people typing the same thing, or a panel click on top of a chat command, must not
-    // count twice: stream delay plus typing puts them seconds apart. Only panel-after-panel
-    // is free, because the panel handles its own double-clicks and a burst there is deliberate.
+    // Only chat commands carry a commandId. Panel, Stream Deck and hotkey
+    // presses neither consume nor extend the chat repeat window.
+    bool IsChat() { return !string.IsNullOrWhiteSpace(Arg("commandId", "")); }
+
     bool Refused(string key)
     {
+        if (!IsChat() || Var("ls.last" + key + "from", "") == "panel") return false;
         long last;
         if (!long.TryParse(Var("ls.last" + key, ""), NumberStyles.None, CultureInfo.InvariantCulture, out last)) return false;
         long since = Now() - last;
-        if (since < 0 || since >= ChatGuardMs) return false;
-        return !(Arg("source", "") == "panel" && Var("ls.last" + key + "from", "") == "panel");
+        return since >= 0 && since < ChatGuardMs;
     }
 
     void Stamp(string key)
     {
+        if (!IsChat()) return;
         Set("ls.last" + key, Now().ToString(CultureInfo.InvariantCulture));
-        Set("ls.last" + key + "from", Arg("source", "") == "panel" ? "panel" : "chat");
+        Set("ls.last" + key + "from", "chat");
     }
 
     void ClearGuard(string key)
@@ -208,9 +255,11 @@ public class CPHInline
 
     long Now()
     {
+#if FRAMES_TEST_CLOCK
         long now;
-        return long.TryParse(Arg("_now", null) ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out now)
-            ? now : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (long.TryParse(Arg("_now", null) ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out now)) return now;
+#endif
+        return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     }
 
     // `t1 3 20` sets team 1's inning 3 to 20; `t1 3 -` clears it.
@@ -250,7 +299,8 @@ public class CPHInline
         string lower = value.ToLowerInvariant();
         int n;
         if (lower == "on" || lower == "off") Set("ls." + key + ".on", lower == "on" ? "1" : "0");
-        else if (lower.Length > 5 && lower.StartsWith("name", StringComparison.Ordinal) && char.IsWhiteSpace(lower[4])) Set("ls." + key + ".name", value.Substring(5).Trim());
+        else if (lower.Length > 5 && lower.StartsWith("name", StringComparison.Ordinal) && char.IsWhiteSpace(lower[4]))
+            SetText("ls." + key + ".name", value.Substring(5).Trim(), ref warning);
         else if (TryInt(value, out n)) Set("ls." + key + ".value", Num(Clamp(n, 0, CellMax)));
         else { warning = "expected a number, on, off, or name <text>"; return false; }
         return true;
@@ -296,6 +346,22 @@ public class CPHInline
         return true;
     }
 
+    // Count Unicode code points like the JS iterator. Never cut a surrogate pair in half.
+    void SetText(string key, string value, ref string warning)
+    {
+        int limit = key == "ls.title" ? 80 : (key == "ls.t1name" || key == "ls.t2name") ? 64 : 24;
+        int end = 0;
+        for (int count = 0; count < limit && end < value.Length; count++)
+            end += char.IsSurrogatePair(value, end) ? 2 : 1;
+        if (end < value.Length)
+        {
+            value = value.Substring(0, end);
+            if (warning != null) warning += " ";
+            warning += key.Substring(3) + " shortened to " + limit + " characters.";
+        }
+        Set(key, value);
+    }
+
     // One Set click in the panel: every present field in ONE DoAction, because two
     // DoActions to one action within a few ms bleed their arguments together.
     bool SetMany(ref string warning)
@@ -309,7 +375,7 @@ public class CPHInline
         for (int i = 0; i < fields.GetLength(0); i++)
         {
             string v = Arg(fields[i, 0], null);
-            if (v != null) { Set(fields[i, 1], v.Trim()); any = true; }
+            if (v != null) { SetText(fields[i, 1], v.Trim(), ref warning); any = true; }
         }
         if (!any) warning = "setmany got no fields";
         return any;

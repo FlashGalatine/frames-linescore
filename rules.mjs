@@ -224,20 +224,22 @@ function clearScores(state) {
 
 const nowOf = (args) => parseMillis(args._now) ?? BigInt(Date.now());
 
-// Two people typing the same thing, or a panel click on top of a chat command, must not
-// count twice: stream delay plus typing puts them seconds apart. Only panel-after-panel is
-// free, because the panel handles its own double-clicks and a burst there is deliberate.
+// Only chat commands consume or extend a repeat window. Ignore panel
+// timestamps saved by older actions when switching to the new guard.
+const isChat = (args) => trim(args.commandId) !== '';
+
 function refused(state, key, args) {
+  if (!isChat(args) || get(state, `ls.last${key}from`, '') === 'panel') return false;
   const last = parseMillis(get(state, `ls.last${key}`, ''));
   if (last === null) return false;
   const since = nowOf(args) - last;
-  if (since < 0 || since >= CHAT_GUARD_MS) return false;
-  return !(args.source === 'panel' && get(state, `ls.last${key}from`, '') === 'panel');
+  return since >= 0 && since < CHAT_GUARD_MS;
 }
 
 function stamp(state, key, args) {
+  if (!isChat(args)) return;
   state[`ls.last${key}`] = String(nowOf(args));
-  state[`ls.last${key}from`] = args.source === 'panel' ? 'panel' : 'chat';
+  state[`ls.last${key}from`] = 'chat';
 }
 
 function clearGuard(state, key) {
@@ -269,7 +271,24 @@ function applyPreset(state, which) {
   clearScores(state);
 }
 
-const REJECT = { ok: false, warn: true };
+const reject = message => ({ ok: false, warn: true, message });
+const repeat = key => reject(`another ${key} landed under ${CHAT_GUARD_MS / 1000} seconds ago, so this looks like a repeat`);
+
+// Iterate by Unicode code point, matching SetText in command.cs.
+function setText(state, key, value) {
+  const limit = key === 'ls.title' ? 80 : (key === 'ls.t1name' || key === 'ls.t2name') ? 64 : 24;
+  let count = 0, end = 0;
+  for (const character of value) {
+    if (count === limit) {
+      state[key] = value.slice(0, end);
+      return { ok: true, warn: true, message: `${key.slice(3)} shortened to ${limit} characters.` };
+    }
+    end += character.length;
+    count++;
+  }
+  state[key] = value;
+  return { ok: true, warn: false };
+}
 
 // Like Command.Execute, split on the first literal space, keeping multi-word values.
 function firstWord(text) {
@@ -288,10 +307,13 @@ function parseCommand(command, value, { rawInput, input0 }) {
 }
 
 export function applyCommand(state, command, valueIn, args = {}) {
+  if (args.__source === 'CommandCooldown')
+    return reject('Ignored Command Cooldown. Use Command Triggered.');
   const [token, value] = parseCommand(command, valueIn, args);
   const before = derive(state);
   const result = run(state, token, value, args, before);
-  if (result.ok && !before.tiedAtCap && derive(state).tiedAtCap) return { ok: true, warn: true };
+  if (result.ok && !before.tiedAtCap && derive(state).tiedAtCap)
+    return { ok: true, warn: true, message: 'Still tied at the 12-column cap. The result is a draw.' };
   return result;
 }
 
@@ -319,8 +341,9 @@ function run(state, token, value, args, d) {
 
   const win = /^t([12])win$/.exec(token);
   if (win) {
-    if (!d.fixed || d.live === null) return REJECT;
-    if (refused(state, 'win', args)) return REJECT;
+    if (!d.fixed) return reject('winner commands need fixed points (`worth` or `preset sfl`)');
+    if (d.live === null) return reject('the match is over');
+    if (refused(state, 'win', args)) return repeat('win');
     const winner = Number(win[1]) - 1;
     stamp(state, 'win', args);
     return scoring(() => {
@@ -331,35 +354,36 @@ function run(state, token, value, args, d) {
 
   const step = /^t([12])([+-])$/.exec(token);
   if (step) {
-    if (d.live === null) return REJECT;
+    if (d.live === null) return reject("there's no live inning");
     const t = Number(step[1]) - 1;
     const cur = d.cell(t, d.live);
-    if (step[2] === '-' && cur === null) return { ...REJECT, message: 'nothing to take away' };
+    if (step[2] === '-' && cur === null) return reject('nothing to take away');
     return editCell(t, d.live, clamp((cur ?? 0) + (step[2] === '+' ? 1 : -1), 0, CELL_MAX));
   }
 
   const direct = /^t([12])$/.exec(token);
   if (direct) {
+    const invalid = () => reject(`expected an inning from 1 to ${MAX_COLUMNS} and a number or -`);
     const parts = value.split(/\p{White_Space}+/u);
-    if (parts.length !== 2) return REJECT;
+    if (parts.length !== 2) return invalid();
     const n = parseIntStrict(parts[0]);
-    if (n === null || n < 1 || n > MAX_COLUMNS) return REJECT;
+    if (n === null || n < 1 || n > MAX_COLUMNS) return invalid();
     let v = null;
     if (parts[1] !== '-') {
       v = parseIntStrict(parts[1]);
-      if (v === null) return REJECT;
+      if (v === null) return invalid();
       v = clamp(v, 0, CELL_MAX);
     }
     return editCell(Number(direct[1]) - 1, n - 1, v);
   }
 
   if (LABEL_KEYS.includes(token)) {
-    if (!value) return REJECT;
+    if (!value) return reject('expected a number, on, off, or name <text>');
     const lower = value.toLowerCase();
     if (lower === 'on' || lower === 'off') { state[`ls.${token}.on`] = lower === 'on' ? '1' : '0'; return { ok: true, warn: false }; }
-    if (/^name\p{White_Space}/iu.test(value)) { state[`ls.${token}.name`] = trim(value.slice(5)); return { ok: true, warn: false }; }
+    if (/^name\p{White_Space}/iu.test(value)) return setText(state, `ls.${token}.name`, trim(value.slice(5)));
     const n = parseIntStrict(value);
-    if (n === null) return REJECT;
+    if (n === null) return reject('expected a number, on, off, or name <text>');
     state[`ls.${token}.value`] = String(clamp(n, 0, CELL_MAX));
     return { ok: true, warn: false };
   }
@@ -367,7 +391,8 @@ function run(state, token, value, args, d) {
   switch (token) {
     case 'undo': {
       const lines = undoLines(state);
-      if (!lines.length || refused(state, 'undo', args)) return REJECT;
+      if (!lines.length) return reject('nothing to undo');
+      if (refused(state, 'undo', args)) return repeat('undo');
       const snap = lines.pop().split('|');
       // The old three-field lines have neither a tag nor escaping.
       const start = snap.length === 3 ? 0 : 1;
@@ -381,22 +406,27 @@ function run(state, token, value, args, d) {
       return { ok: true, warn: false };
     }
     case 'next':
-      if (d.fixed || d.live === null || refused(state, 'next', args)) return REJECT;
+      if (d.fixed) return reject('`next` is for free entry: fixed points move on by themselves');
+      if (d.live === null) return reject("there's no live inning");
+      if (refused(state, 'next', args)) return repeat('next');
       stamp(state, 'next', args);
       return scoring(() => {
         if (d.cell(0, d.live) === null) setCell(state, 0, d.live, 0);
         if (d.cell(1, d.live) === null) setCell(state, 1, d.live, 0);
         state['ls.live'] = String(d.live + 1);
       });
-    case 't1name': state['ls.t1name'] = value; return { ok: true, warn: false };
-    case 't2name': state['ls.t2name'] = value; return { ok: true, warn: false };
+    case 't1name': case 't2name': case 'title':
+    case 'collabel': case 'extralabel': case 'totallabel':
+      return setText(state, `ls.${token}`, value);
     case 'innings': {
       const n = parseIntStrict(value);
-      if (n === null) return REJECT;
+      if (n === null) return reject('innings needs a number');
       const innings = clamp(n, 1, MAX_COLUMNS);
       state['ls.innings'] = String(innings);
       keepPosition(innings < d.innings);
-      return { ok: true, warn: d.fixed && innings > d.worth.length };
+      if (d.fixed && innings > d.worth.length)
+        return { ok: true, warn: true, message: `innings past the end of the points list take the extra's points (${d.extraWorth})` };
+      return { ok: true, warn: false };
     }
     case 'worth': {
       const parts = value ? value.split(/\p{White_Space}+/u) : [];
@@ -405,10 +435,10 @@ function run(state, token, value, args, d) {
       for (const p of parts) {
         const x = /^x(.+)$/i.exec(p);
         const n = parseIntStrict(x ? x[1] : p);
-        if (n === null) return REJECT;
+        if (n === null) return reject('expected numbers, like 10 10 20 x5');
         if (x) extra = clamp(n, 0, CELL_MAX); else list.push(clamp(n, 0, CELL_MAX));
       }
-      if (!list.length || list.length > MAX_COLUMNS) return REJECT;
+      if (!list.length || list.length > MAX_COLUMNS) return reject('expected 1 to 12 numbers');
       state['ls.mode'] = 'fixed';
       state['ls.worth'] = list.join(',');
       state['ls.innings'] = String(list.length);
@@ -423,17 +453,13 @@ function run(state, token, value, args, d) {
       });
     case 'extra': {
       const lower = value.toLowerCase();
-      if (lower !== 'on' && lower !== 'off') return REJECT;
+      if (lower !== 'on' && lower !== 'off') return reject('extra takes on or off');
       state['ls.extra'] = lower;
       return { ok: true, warn: false };
     }
-    case 'title': state['ls.title'] = value; return { ok: true, warn: false };
-    case 'collabel': state['ls.collabel'] = value; return { ok: true, warn: false };
-    case 'extralabel': state['ls.extralabel'] = value; return { ok: true, warn: false };
-    case 'totallabel': state['ls.totallabel'] = value; return { ok: true, warn: false };
     case 'preset': {
       const which = value.toLowerCase();
-      if (which !== 'sfl' && which !== 'baseball') return REJECT;
+      if (which !== 'sfl' && which !== 'baseball') return reject('presets are sfl and baseball');
       return scoring(() => applyPreset(state, which));
     }
     case 'reset':
@@ -445,13 +471,18 @@ function run(state, token, value, args, d) {
     case 'show': state['ls.hidden'] = '0'; return { ok: true, warn: false };
     case 'setmany': {
       let any = false;
+      const warnings = [];
       const text = { t1name: 'ls.t1name', t2name: 'ls.t2name', title: 'ls.title', collabel: 'ls.collabel', extralabel: 'ls.extralabel', totallabel: 'ls.totallabel', ballname: 'ls.ball.name', strikename: 'ls.strike.name', outname: 'ls.out.name' };
       for (const [arg, key] of Object.entries(text)) {
-        if (args[arg] !== undefined && args[arg] !== null) { state[key] = trim(args[arg]); any = true; }
+        if (args[arg] === undefined || args[arg] === null) continue;
+        const result = setText(state, key, trim(args[arg]));
+        if (result.warn) warnings.push(result.message);
+        any = true;
       }
-      return any ? { ok: true, warn: false } : REJECT;
+      if (warnings.length) return { ok: true, warn: true, message: warnings.join(' ') };
+      return any ? { ok: true, warn: false } : reject('setmany got no fields');
     }
     default:
-      return REJECT;
+      return reject('unknown command');
   }
 }
