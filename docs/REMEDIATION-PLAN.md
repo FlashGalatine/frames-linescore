@@ -2,6 +2,12 @@
 
 Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprints 0–5 and 7 are complete on their review branches. The releases cover queue setup, verification, scoring, the action pair, the control panel, Ballpark and the setup guide. **Authentication remains deferred to the shared integration review.**
 
+## Pre-merge corrections after 0.1.36
+
+The shared scenarios now cover scoring and Undo after clearing a completed extra, changing the number of innings and loading a saved position beyond the last recorded extra. The panel tests cover delayed board updates, failed Push calls, unrelated updates during a save, confirmation after Undo and switching to fixed points while an innings change is queued.
+
+The release checks and off-stream walkthrough below describe the tagged builds. To pick up the subsequent corrections on an installation already running 0.1.36, save and compile the updated Linescore Command and refresh the control panel and any local copies. Linescore Push has not changed.
+
 ## What the review reproduced
 
 The existing JavaScript rules suite passed 35/35. The Windows C# suite compiled the generated actions against the test double for Streamer.bot and passed 58/58 on five consecutive runs. The mock transport suite and the generated-file check also passed.

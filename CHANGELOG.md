@@ -4,6 +4,15 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+**Existing installations** — Update Linescore Command and reload the control panel, including bundled copies. Linescore Push is unchanged from 0.1.36. Keep both actions on the blocking Frames queue.
+
+### Fixed
+
+- Clearing the last recorded extra inning keeps the reopened inning live until Next. Undo restores its previous position.
+- New match and presets check for results restored by a pending Undo. A saved count still requires confirmation if its board update failed.
+- The panel preserves a second edit that restores the old text before the first save reaches the board.
+- Switching to fixed points honors queued innings changes. If a saved format change has no board update, the panel requests fresh settings before applying dependent edits.
+
 ## [0.1.36] - 2026-12-28
 
 **Existing installations** — This release updates the guides, control panel screenshot and browser checks. Installations already on 0.1.34 need no runtime changes.
