@@ -4,6 +4,8 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-28
+
 ### Changed
 
 - Setup now puts `Linescore Command` and `Linescore Push` in one dedicated blocking queue to keep simultaneous commands in order. Existing users can assign both actions to the queue without re-pasting either action. The generated headers also explain the moderator permission and the Command Triggered setup for `!ls`.
