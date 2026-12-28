@@ -1,12 +1,12 @@
 # Frames remediation plan
 
-Reviewed 28 December 2026 against `aa50114` (package 0.1.0). This is a plan for future changes. The three priorities before scoring a match are to serialize commands (FRM-01), keep the last inning playable (FRM-02) and prevent an empty set from advancing (FRM-03).
+Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprint 0 verified the queue setup and Sprint 1 strengthened the tests. **Sprint 2 is next.** The last inning can still close early (FRM-02) and subtracting from blank scores can still advance an empty set (FRM-03).
 
 ## What the review reproduced
 
 The existing JavaScript rules suite passed 35/35. The Windows C# suite compiled the generated actions against the test double for Streamer.bot and passed 58/58 on five consecutive runs. The mock transport suite and the generated-file check also passed.
 
-Adding just the two cases below to a temporary copy of [the scenario table](../test/scenarios.json) produced **2 failures in 37 JavaScript scenarios and 2 failures in 60 C# checks**. Both implementations failed the same steps. The render suite and live operator checks remain open.
+Adding just the two cases below to a temporary copy of [the scenario table](../test/scenarios.json) at the reviewed revision produced **2 failures in 37 JavaScript scenarios and 2 failures in 60 C# checks**. Both implementations failed the same steps. Keep these cases for Sprint 2 alongside the corresponding scoring changes.
 
 | Finding | Steps from a fresh board, using panel commands | Observed at `aa50114` |
 | --- | --- | --- |
@@ -17,9 +17,13 @@ Adding just the two cases below to a temporary copy of [the scenario table](../t
 
 ## Delivery order
 
-Use one release per implementation sprint. Stack the scoring and command changes so operators can update both generated actions together after Sprint 3. Sprint 5 can start after Sprint 1. Sprint 6 is deferred and does not block Sprint 7. This planning update requires no release or operator changes.
+Use one release per implementation sprint. Stack the scoring and command changes so operators can update both generated actions together after Sprint 3. Sprint 5 can start after Sprint 1. Sprint 6 is deferred and does not block Sprint 7.
 
 ### 0. Check the action queue and setup (FRM-01)
+
+**Verified in 0.1.14.** Both actions retained the blocking queue across a restart. A browser edit and a Twitch command each produced one board update. Both rapid changes arrived in order before and after restart. Each installation still needs its own [queue setup](../README.md#quick-start).
+
+For Sprint 3, Streamer.bot 1.0.7 reported `CommandTriggered` and `CommandCooldown` as the two source names. With Auto Type enabled, Set Argument stored `3` as `System.Int64` and `TryGetArg<string>` returned true with the text `"3"`.
 
 - Off stream, put **Linescore Command** and **Linescore Push** in the same dedicated blocking queue. Confirm that Command can call Push and return. Check one panel command and one moderator chat command for exactly one board update each. Send two distinct changes back to back, verify both survive in order, then restart and check the queue assignment.
 - Record the trigger and cooldown values of `__source` and how `TryGetArg<string>` handles a numeric argument. Use those observations in Sprint 3. Verify which folders the HTTP server serves before editing or testing pages.
@@ -27,7 +31,7 @@ Use one release per implementation sprint. Stack the scoring and command changes
 
 ### 1. Make the tests catch missing effects
 
-**A missing board update currently passes all 58 C# checks.** In a separate temporary copy, removing `CPH.RunAction("Linescore Push");` from `actions/src/command.cs` and rebuilding left the suite green. The driver calls Push itself to inspect the resulting board, masking the missing call.
+**Verification baseline.** The original 58 C# checks all passed when Command's call to Push was removed in a disposable copy. The driver's own Push masked the missing update. Repeating that experiment after Sprint 1 caused 47 of 61 checks to fail. With the original action restored, the suite passes all 61 checks, alongside 38 JavaScript scenarios, 33 transport checks and 112 browser checks.
 
 - In [the C# driver](../test/cs/Driver.cs), record the return value and messages emitted by Command **before** the extra Push used to read back the board. A successful scoring command emits one `linescore:update`. A refusal emits zero and leaves the board, undo history and repeat-guard timestamps unchanged. Count acknowledgements and errors separately.
 - Run the compiled driver once per table, report compilation and launch failures clearly and reject an empty table. Include `node tools/build-actions.mjs --check` in verification on every platform. Run the C# checks on Windows and report skips elsewhere.

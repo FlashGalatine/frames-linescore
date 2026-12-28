@@ -8,13 +8,16 @@
 //       /mock/state                        the current payload
 //       /mock/raw?json=                    broadcasts arbitrary custom data
 //       /mock/drop                         closes every WebSocket client
-//   WebSocket Server on :8080  speaks SB's envelope. It acks Subscribe, and DoAction both
-//                              acks and broadcasts, the way the C# actions do.
+//       /mock/bleed?on=1|0                 simulate overlapping DoActions (MOCK_ARG_BLEED=1)
+//       /mock/push-failure?on=1|0          Push emits linescore:error (MOCK_PUSH_FAIL=1)
+//   WebSocket Server on :8080  replies to DoAction when queued. The later broadcast
+//                              is separate and a refused command sends none.
 //
 // Keys (when attached to a TTY): q/a team 1 +/-, w/s team 2 +/-, n next, 1/2 win, z undo,
 // r reset. The real thing uses Streamer.bot itself with the same wire shapes.
 
 import { WebSocketServer } from 'ws';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, extname, resolve } from 'node:path';
@@ -33,11 +36,17 @@ const MIME = {
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.jpg': 'image/jpeg',
+  // Streamer.bot serves SVG and WOFF2 with the application/octet-stream fallback.
 };
 
 const state = createState();
 const commandLog = [];
+const COMMAND = 'Linescore Command', PUSH = 'Linescore Push';
+const actionIds = new Map([[COMMAND, randomUUID()], [PUSH, randomUUID()]]);
+const pending = new Map();
+let overlap = process.env.MOCK_ARG_BLEED === '1';
+let failPush = process.env.MOCK_PUSH_FAIL === '1';
 
 // SB's General.Custom envelope for a WebsocketBroadcastJson payload.
 const customEvent = (data) => JSON.stringify({
@@ -99,6 +108,13 @@ const http = createServer(async (req, res) => {
   }
   if (path === '/mock/log') return json(200, commandLog);
   if (path === '/mock/state') return json(200, buildPayload(state));
+  if (path === '/mock/bleed' || path === '/mock/push-failure') {
+    const on = query.get('on');
+    if (on !== '0' && on !== '1') return json(400, { ok: false, error: 'set on=1 or on=0' });
+    if (path === '/mock/bleed') overlap = on === '1';
+    else failPush = on === '1';
+    return json(200, { ok: true });
+  }
   if (path === '/mock/raw') {
     let data;
     try { data = JSON.parse(query.get('json') || 'null'); } catch { return json(400, { ok: false }); }
@@ -138,21 +154,29 @@ wss.on('connection', (ws) => {
   ws.on('message', (raw) => {
     let m;
     try { m = JSON.parse(raw.toString()); } catch { return; }
-    if (m.request === 'Subscribe') {
+    if (m?.request === 'Subscribe') {
       // Real Streamer.bot uses a LOWERCASE source key in Subscribe. Enforce it here, so a
       // wrong-case subscribe gets nothing, exactly as it does for real.
       const gen = m.events && m.events.general;
       ws.subscribedCustom = Array.isArray(gen) && gen.includes('Custom');
       ws.send(JSON.stringify({ id: m.id, status: 'ok', result: { events: m.events } }));
-    } else if (m.request === 'DoAction') {
-      ws.send(JSON.stringify({ id: m.id, status: 'ok' }));
-      const name = m.action && m.action.name;
-      if (name === 'Linescore Command') {
-        const { command, value, ...args } = m.args || {};
-        run(command, value ?? '', args);
-      } else if (name === 'Linescore Push') {
-        broadcast();
+    } else if (m?.request === 'DoAction') {
+      const name = m.action?.name;
+      if (!actionIds.has(name)) {
+        ws.send(JSON.stringify({ id: m.id, status: 'error', error: `The action '${name}' was not found` }));
+        return;
       }
+      // Measured on 1.0.7: this receipt echoes each request's own arguments,
+      // even if overlapping executions subsequently read the wrong ones.
+      const args = m.args && typeof m.args === 'object' && !Array.isArray(m.args) ? m.args : {};
+      ws.send(JSON.stringify({
+        id: m.id, status: 'ok',
+        args: {
+          ...args, actionId: actionIds.get(name), actionName: name, queueName: overlap ? 'Default' : 'Frames',
+          runningActionId: randomUUID(), actionQueuedAt: new Date().toISOString(),
+        },
+      }));
+      queueAction(name, args);
     }
   });
   ws.on('close', () => clients.delete(ws));
@@ -162,14 +186,45 @@ wss.on('listening', () => console.log(`[mock] WS    ws://127.0.0.1:${WS_PORT}`))
 function send(msg) {
   for (const ws of clients) { if (ws.subscribedCustom) { try { ws.send(msg); } catch {} } }
 }
-function broadcast() { send(customEvent(buildPayload(state))); }
+function broadcast() {
+  send(customEvent(failPush ? { type: 'linescore:error', message: 'Mock Linescore Push failed' } : buildPayload(state)));
+}
+
+function queueAction(name, args) {
+  if (!overlap) {
+    setImmediate(() => execute(name, args, state));
+    return;
+  }
+  // Model the nonblocking Default queue. Calls to the same action across
+  // clients within 10 ms use the last arguments. Each reads the board BEFORE
+  // any of them write, so two increments can overwrite each other.
+  if (!pending.has(name)) {
+    pending.set(name, []);
+    setTimeout(() => {
+      const group = pending.get(name);
+      pending.delete(name);
+      const before = createState(state);
+      for (let i = 0; i < group.length; i++) execute(name, group.at(-1), createState(before));
+    }, 10);
+  }
+  pending.get(name).push(args);
+}
+
+function execute(name, input, board) {
+  if (name === PUSH) return broadcast();
+  const { command, value, ...args } = input;
+  run(command, value ?? '', args, board);
+}
 
 // One Linescore Command: like the C#, a rejected command broadcasts nothing.
-function run(command, value, args) {
+function run(command, value, args, board = state) {
   commandLog.push({ command, value, ...args });
-  const r = applyCommand(state, command, value, args);
+  const r = applyCommand(board, command, value, args);
   if (r.warn) console.log(`[mock] warning on ${command} ${value}`);
-  if (r.ok) broadcast();
+  if (r.ok) {
+    if (board !== state) Object.assign(state, board);
+    broadcast();
+  }
   return r;
 }
 
