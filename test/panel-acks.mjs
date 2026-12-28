@@ -50,8 +50,13 @@ export async function verifyPanelAcks(browser, controlUrl, check, newPage) {
     const missing = (req, error) => page.evaluate(
       m => wire.current.receive(m), { id: req.id, status: 'error', error });
     const ack = (req, ok, message = '') => event({ type: 'linescore:ack', rid: req.args.rid, ok, message });
-    const update = (title = 'Live', team = 'East') =>
-      event(buildPayload(createState({ 'ls.title': title, 'ls.t1name': team })));
+    const board = seed => event(buildPayload(createState({ 'ls.title': 'Live', 'ls.t1name': 'East', ...seed })));
+    const update = (title = 'Live', team = 'East') => board({ 'ls.title': title, 'ls.t1name': team });
+    const click = selector => page.evaluate(s => document.querySelector(s).click(), selector);
+    const savedWithoutPush = async req => {
+      await event({ type: 'linescore:error', message: 'Push failed' });
+      await ack(req, true, 'Saved, but Linescore Push failed. Refresh the board without repeating the command.');
+    };
     const edit = (field, value) => page.evaluate(([id, text]) => {
       const box = document.getElementById(id);
       box.value = text;
@@ -59,7 +64,7 @@ export async function verifyPanelAcks(browser, controlUrl, check, newPage) {
     }, [field, value]);
     const submit = async title => {
       await edit('title', title);
-      await page.evaluate(() => document.querySelector('[data-set]').click());
+      await click('[data-set]');
       await tick(150);
       return (await read()).commands.at(-1);
     };
@@ -217,6 +222,148 @@ export async function verifyPanelAcks(browser, controlUrl, check, newPage) {
     check('New match requires confirmation while a changed count still awaits its update',
       countEdit.args.command === 'out' && /again/i.test(await page.textContent('#new-match')) &&
       !(await read()).commands.some(c => c.args.command === 'reset'));
+
+    const startBlank = async () => {
+      await reply(await open());
+      await update();
+    };
+    for (const [button, command] of [['#new-match', 'reset'], ['[data-preset="sfl"]', 'preset']]) {
+      await startBlank();
+      await click('#undo');
+      await click(button);
+      const undo = (await read()).commands[0];
+      await board({ 'ls.t1scores': '10' });
+      await ack(undo, true);
+      await tick(750);
+      check(command + ' waits for confirmation when Undo restores a score',
+        undo.args.command === 'undo' && (await read()).commands.length === 1 && /again/i.test(await page.textContent(button)));
+      await click(button);
+      await tick(150);
+      view = await read();
+      check(command + ' proceeds on the second click after Undo',
+        view.commands.length === 2 && view.commands[1].args.command === command);
+    }
+
+    await startBlank();
+    await click('#undo');
+    await update('Unrelated');
+    await tick(200);
+    await ack((await read()).commands[0], true);
+    await click('#new-match');
+    await board({ 'ls.t1scores': '10' });
+    await tick(150);
+    check('an unrelated blank update before the Undo acknowledgement cannot authorize a reset',
+      (await read()).commands.length === 1 && /again/i.test(await page.textContent('#new-match')));
+
+    await startBlank();
+    const pendingTitle = await submit('Round two');
+    await click('#new-match');
+    await board({ 'ls.t2scores': '0' });
+    await ack(pendingTitle, true);
+    await tick(200);
+    check('a score arriving while a one-click reset waits requires confirmation at dispatch',
+      (await read()).commands.length === 1 && /again/i.test(await page.textContent('#new-match')));
+
+    await startBlank();
+    await page.evaluate(() => {
+      const out = document.querySelector('[data-label-value="out"]');
+      out.value = '2';
+      out.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const out = (await read()).commands[0];
+    await savedWithoutPush(out);
+    await click('#new-match');
+    await tick(150);
+    check('New match guards a saved count even when the board update failed',
+      out.args.command === 'out' && out.args.value === '2' && (await read()).commands.length === 1 &&
+      /again/i.test(await page.textContent('#new-match')));
+    await startBlank();
+    await click('#new-match');
+    await tick(150);
+    check('one click starts a new match on a confirmed blank board', (await read()).commands[0]?.args.command === 'reset');
+
+    for (const failedPush of [false, true]) {
+      await startBlank();
+      const saved = await submit('Saved');
+      if (failedPush) await savedWithoutPush(saved);
+      else await ack(saved, true);
+      await submit('Live');
+      await update('Saved');
+      await tick(150);
+      view = await read();
+      check('Set can restore the previous title after ' + (failedPush ? 'a failed Push' : 'an early acknowledgement'),
+        view.title === 'Live' && view.dirty && view.commands.length === 2 &&
+        view.commands[1].args.command === 'setmany' && view.commands[1].args.title === 'Live');
+    }
+
+    await startBlank();
+    const savedTitle = await submit('Saved');
+    await update('Live', 'Another team');
+    await ack(savedTitle, true);
+    await submit('Live');
+    await update('Saved');
+    view = await read();
+    check('an unrelated team update cannot settle a title edit before its board arrives',
+      view.title === 'Live' && view.dirty && view.commands.length === 2 && view.commands[1].args.title === 'Live');
+
+    await startBlank();
+    const firstTitle = await submit('Saved');
+    await edit('title', 'Another draft');
+    await savedWithoutPush(firstTitle);
+    await submit('Live');
+    await update('Saved');
+    view = await read();
+    check('editing before the failed Push does not make the old live title a clean value',
+      view.title === 'Live' && view.dirty && view.commands.length === 2 && view.commands[1].args.title === 'Live');
+
+    await startBlank();
+    await click('#innings-down');
+    await click('#innings-down');
+    await update('Unrelated');
+    await tick(200);
+    await ack((await read()).commands[0], true);
+    await board({ 'ls.innings': '8' });
+    await tick(150);
+    view = await read();
+    check('a title update before the first acknowledgement cannot make the second minus reuse nine',
+      view.commands.length === 2 && view.commands[1].args.value === '7');
+
+    await startBlank();
+    await click('#innings-down');
+    await click('#mode-fixed');
+    const decrease = (await read()).commands[0];
+    await board({ 'ls.innings': '8' });
+    await ack(decrease, true);
+    await tick(150);
+    view = await read();
+    check('switching to fixed points after minus keeps the eight remaining innings',
+      decrease.args.command === 'innings' && decrease.args.value === '8' && view.commands.length === 2 &&
+      view.commands[1].args.command === 'worth' && view.commands[1].args.value === '5 5 5 5 5 5 5 5 x5');
+
+    await startBlank();
+    await click('#innings-down');
+    await click('#innings-down');
+    const firstMinus = (await read()).commands[0];
+    await savedWithoutPush(firstMinus);
+    await tick(200);
+    check('a second minus waits when the first saved without a board update',
+      firstMinus.args.value === '8' && (await read()).commands.length === 1);
+    await board({ 'ls.innings': '8' });
+    await tick(150);
+    view = await read();
+    check('a fresh board resumes the second minus exactly once from eight',
+      view.commands.length === 2 && view.commands[1].args.command === 'innings' && view.commands[1].args.value === '7');
+
+    await startBlank();
+    await click('#innings-down');
+    await click('#innings-down');
+    await savedWithoutPush((await read()).commands[0]);
+    await tick(3300);
+    await board({ 'ls.innings': '8' });
+    await tick(200);
+    view = await read();
+    check('a failed refresh cancels waiting commands before a late update',
+      view.pushes.length === 2 && view.commands.length === 1 && /cancel/i.test(view.status));
 
     await reply(await open(true));
     await update();
