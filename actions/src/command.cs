@@ -124,13 +124,11 @@ public class CPHInline
             int? current = d.Cell(t, d.Live);
             if (token[2] == '-' && !current.HasValue) { warning = "nothing to take away"; return false; }
             int next = Clamp(current.GetValueOrDefault() + (token[2] == '+' ? 1 : -1), 0, CellMax);
-            string snap = Snapshot();
-            SetCell(t, d.Live, next);
-            KeepUndo(snap);
+            EditCell(d, t, d.Live, next);
             return true;
         }
 
-        if (token == "t1" || token == "t2") return Direct(token[1] == '1' ? 0 : 1, value, ref warning);
+        if (token == "t1" || token == "t2") return Direct(d, token[1] == '1' ? 0 : 1, value, ref warning);
 
         int label = Array.IndexOf(LabelKeys, token);
         if (label >= 0) return Label(LabelKeys[label], value, ref warning);
@@ -161,6 +159,7 @@ public class CPHInline
                 if (!TryInt(value, out n)) { warning = "innings needs a number"; return false; }
                 int innings = Clamp(n, 1, MaxColumns);
                 Set("ls.innings", Num(innings));
+                KeepPosition(d, innings < d.Innings);
                 if (d.Fixed && innings > d.Worth.Length)
                     warning = "innings past the end of the points list take the extra's points (" + d.ExtraWorth + ")";
                 return true;
@@ -264,7 +263,7 @@ public class CPHInline
     }
 
     // `t1 3 20` sets team 1's inning 3 to 20; `t1 3 -` clears it.
-    bool Direct(int team, string value, ref string warning)
+    bool Direct(Derived d, int team, string value, ref string warning)
     {
         string[] parts = value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         int n, v = 0;
@@ -273,11 +272,26 @@ public class CPHInline
             warning = "expected an inning from 1 to " + MaxColumns + " and a number or -";
             return false;
         }
-        string snap = Snapshot();
-        if (parts[1] == "-") SetCell(team, n - 1, null);
-        else SetCell(team, n - 1, Clamp(v, 0, CellMax));
-        KeepUndo(snap);
+        EditCell(d, team, n - 1, parts[1] == "-" ? (int?)null : Clamp(v, 0, CellMax));
         return true;
+    }
+
+    void EditCell(Derived d, int team, int i, int? value)
+    {
+        string snap = Snapshot();
+        SetCell(team, i, value);
+        KeepPosition(d, !value.HasValue);
+        KeepUndo(snap);
+    }
+
+    // A shorter grid can reopen an extra inning. Save its position with the
+    // correction. On expansion keep the prior position, even on an old save
+    // whose stored cursor was already beyond the last recorded inning.
+    void KeepPosition(Derived before, bool mayShrink)
+    {
+        if (before.Fixed) return;
+        int position = mayShrink ? Derive().Advanced : before.Advanced;
+        if (Var("ls.live", "0") != Num(position)) Set("ls.live", Num(position));
     }
 
     bool Label(string key, string value, ref string warning)

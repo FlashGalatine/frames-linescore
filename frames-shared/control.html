@@ -126,23 +126,43 @@
   // can confirm a modern command. Legacy behavior must be selected explicitly.
   var legacy = q.get('legacy') === '1';
   var queue = [], inFlight = null, lastSend = 0, flightTimer, pumpTimer;
+  // A successful save can precede its broadcast, or the broadcast can fail.
+  var unseen = {}, boardTimer, syncId;
   var session = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
 
-  function send(command, value, extra, fields) {
+  function send(command, value, extra, fields, clearButton) {
     if (!ws || ws.readyState !== 1 || !ready) return false;
     var rid = session + '-' + (++msgId);
     var args = Object.assign({ command: command, rid: rid }, extra);
-    queue.push({ args: args, value: value, fields: fields || [] });
+    queue.push({ args: args, value: value, fields: fields || [], clearButton: clearButton });
     pump();
     return true;
   }
 
   function pump() {
     if (inFlight || !queue.length || !ws || ws.readyState !== 1) return;
+    // Relative edits need the format saved by the preceding command. Request
+    // a fresh board once. Never repeat the saved edit or wait indefinitely.
+    if (unseen.settings && typeof queue[0].value === 'function') {
+      if (!boardTimer) {
+        requestBoard('panel-refresh');
+        boardTimer = setTimeout(function () {
+          abandon('No fresh settings received. Check the board before retrying.');
+        }, ACK_MS);
+      }
+      return;
+    }
     var wait = lastSend + MIN_GAP_MS - Date.now();
     clearTimeout(pumpTimer);
     if (wait > 0) { pumpTimer = setTimeout(pump, wait); return; }
-    var job = inFlight = queue.shift();
+    var job = queue.shift();
+    // The board may have changed since a one-click reset or preset was queued.
+    if (job.clearButton && needsConfirmation(job.args.command)) {
+      arm(job.clearButton);
+      return pump();
+    }
+    inFlight = job;
+    if (job.args.command === 'undo') job.wasBlank = !hasScores();
     // A burst of innings +/- clicks must use each preceding result.
     var value = typeof job.value === 'function' ? job.value() : job.value;
     job.args.value = value == null ? '' : String(value);
@@ -156,6 +176,8 @@
   function abandon(message) {
     clearTimeout(flightTimer);
     clearTimeout(pumpTimer);
+    clearTimeout(boardTimer);
+    boardTimer = null;
     inFlight = null;
     if (queue.length) message += ' Queued commands cancelled.';
     queue.length = 0;
@@ -166,22 +188,37 @@
 
   function finish(ok, message) {
     var job = inFlight;
+    var ambiguousUndo = ok && job.wasBlank && !hasScores();
     clearTimeout(flightTimer);
     inFlight = null;
     if (ok) {
+      // Updates carry no request ID. A different editor can broadcast
+      // while our command is queued. Check the result when we know it.
+      var oldInnings = job.args.command === 'innings' &&
+        S.settings.innings !== Math.max(1, Math.min(12, Number(job.args.value)));
+      var awaitingBoard = !job.updated || !!pushError || ambiguousUndo || oldInnings;
+      if (awaitingBoard) {
+        if (canScore(job)) unseen.scores = true;
+        if (canCount(job)) unseen.counts = true;
+        if (/^(undo|preset|innings|worth|free)$/.test(job.args.command)) unseen.settings = true;
+      }
       job.fields.forEach(function (field) {
+        // The baseline is stale even if a new draft arrived before the ack.
+        // Keep confirmed text on blur until a fresh board replaces it.
+        if (awaitingBoard || (!message && field.el._live !== job.args[field.key].trim()))
+          field.el._awaitingBoard = true;
         // A second edit while this Set was queued belongs to the next Set.
         if (field.el._revision === field.revision && field.el.value === job.args[field.key]) {
           field.el.classList.remove('dirty');
-          // A positive ack can arrive before its board, or even after a failed
-          // Push. Don't replace confirmed text with a stale value on blur.
-          if (!job.updated || pushError) field.el._awaitingBoard = true;
         }
       });
     }
     if (!ok || message || job.fields.length) resultText = message || (ok ? '' : 'Command refused.');
     paintStatus();
     pump();
+    // Only a fresh Push can distinguish an unrelated blank board from
+    // an Undo which restored the format without restoring any points.
+    if (ambiguousUndo && !boardTimer && !inFlight) requestBoard('panel-refresh');
     refresh();
   }
 
@@ -201,11 +238,11 @@
     var el = e.target;
     if (!el.dataset.field) return;
     el._revision = (el._revision || 0) + 1;
-    el._awaitingBoard = false;
     // Returning to the previous live value is itself an edit if an earlier
     // Set can still replace that value.
     var pendingChange = pendingField(el, function (field, value) { return el.value !== value; });
-    el.classList.toggle('dirty', pendingChange || el.value !== el._live);
+    // After an early ack, _live still describes the previous board.
+    el.classList.toggle('dirty', pendingChange || !!el._awaitingBoard || el.value !== el._live);
   });
   function flushFields() {
     var extra = {}, fields = [];
@@ -239,17 +276,25 @@
   document.addEventListener('focusout', function () { setTimeout(refresh, 0); });
 
   // ── Two-step buttons: clearing scores on air takes a second, separate click ─
-  function armed(btn, action) {
+  function clearMatch(btn, command, value) {
     if (btn.classList.contains('armed')) {
       if (Date.now() - btn._armedAt < ARM_MIN_MS) return;
       clearTimeout(btn._timer);
       btn.classList.remove('armed');
       btn.textContent = btn.dataset.text;
-      action();
-      return;
+      return send(command, value);
     }
+    // Blur can queue a score or count just before the click. Undo can
+    // restore either of them even when the board currently looks blank.
+    var pending = [inFlight].concat(queue);
+    if (needsConfirmation(command) || pending.some(canScore) ||
+        (command === 'reset' && pending.some(canCount))) return arm(btn);
+    send(command, value, null, null, btn);
+  }
+  function arm(btn) {
+    clearTimeout(btn._timer);
     btn._armedAt = Date.now();
-    btn.dataset.text = btn.textContent;
+    if (!btn.classList.contains('armed')) btn.dataset.text = btn.textContent;
     btn.textContent = 'Click again to clear';
     btn.classList.add('armed');
     btn._timer = setTimeout(function () {
@@ -257,9 +302,18 @@
       btn.textContent = btn.dataset.text;
     }, ARMED_MS);
   }
+  function canScore(job) {
+    return job && /^(?:t[12](?:win)?|next|undo)$/.test(job.args.command);
+  }
+  function canCount(job) {
+    return job && /^(ball|strike|out)$/.test(job.args.command) && Number(job.value) > 0;
+  }
   function hasScores() {
-    return !!S && (S.teams.some(function (t) { return t.scores.some(function (v) { return v !== null; }); }) ||
-      [inFlight].concat(queue).some(function (job) { return job && /^(?:t[12](?:win)?|next)$/.test(job.args.command); }));
+    return S.teams.some(function (t) { return t.scores.some(function (v) { return v !== null; }); });
+  }
+  function needsConfirmation(command) {
+    return unseen.scores || hasScores() ||
+      (command === 'reset' && (unseen.counts || S.labels.some(function (l) { return l.value !== 0; })));
   }
 
   // ── Actions ────────────────────────────────────────────────────────────────
@@ -278,10 +332,7 @@
       lastWin = { team: btn.dataset.win, at: now };
       return send('t' + btn.dataset.win + 'win', '', { source: 'panel' });
     }
-    if (btn.dataset.preset) {
-      var apply = function () { send('preset', btn.dataset.preset); };
-      return hasScores() || btn.classList.contains('armed') ? armed(btn, apply) : apply();
-    }
+    if (btn.dataset.preset) return clearMatch(btn, 'preset', btn.dataset.preset);
     if (btn.dataset.labelToggle) {
       var label = S && S.labels.filter(function (l) { return l.key === btn.dataset.labelToggle; })[0];
       return send(btn.dataset.labelToggle, label && label.on ? 'off' : 'on');
@@ -297,13 +348,7 @@
         return S && send('innings', function () { return S.settings.innings + delta; });
       case 'extra': return S && send('extra', S.settings.extraOn ? 'off' : 'on');
       case 'hide': return S && send(S.hidden ? 'show' : 'hide');
-      case 'new-match':
-        // Blurring a count can queue its change just before this click.
-        var hasCounts = S && S.labels.some(function (label) { return label.value !== 0; });
-        hasCounts = hasCounts || [inFlight].concat(queue).some(function (job) {
-          return job && /^(ball|strike|out)$/.test(job.args.command) && Number(job.value) > 0;
-        });
-        return hasScores() || hasCounts || btn.classList.contains('armed') ? armed(btn, function () { send('reset'); }) : send('reset');
+      case 'new-match': return clearMatch(btn, 'reset');
     }
   });
 
@@ -318,21 +363,21 @@
       return;
     }
     if (d.team) return send('t' + d.team, (+d.col + 1) + ' ' + (box.value === '' ? '-' : box.value));
-    if (d.worth !== undefined) return sendWorth();
+    if (d.worth !== undefined) return sendWorth(box);
     if (d.labelValue) return send(d.labelValue, box.value === '' ? '0' : box.value);
   });
 
-  // The points boxes, as one `worth` command. The list is padded to the innings count, so
-  // switching to fixed points always gives every inning a value.
-  function sendWorth() {
+  // Capture the operator's edit now, but build the list from the confirmed
+  // settings at dispatch. The list length itself sets the inning count.
+  function sendWorth(box) {
     if (!S) return;
-    var parts = [], fixed = S.mode === 'fixed';
-    for (var i = 0; i < S.settings.innings; i++) {
-      var box = fixed && document.querySelector('[data-worth="' + i + '"]');
-      parts.push(box ? (box.value || '0') : worthOf(i));
-    }
-    var x = fixed && document.querySelector('[data-worth="x"]');
-    send('worth', parts.join(' ') + ' x' + (x ? (x.value || '0') : S.settings.extraWorth));
+    var index = box && box.dataset.worth, value = box && (box.value || '0');
+    send('worth', function () {
+      var parts = [];
+      for (var i = 0; i < S.settings.innings; i++)
+        parts.push(index === String(i) ? value : worthOf(i));
+      return parts.join(' ') + ' x' + (index === 'x' ? value : S.settings.extraWorth);
+    });
   }
   function worthOf(i) {
     return i < S.settings.worth.length ? S.settings.worth[i] : S.settings.extraWorth;
@@ -545,14 +590,19 @@
     document.querySelectorAll('button').forEach(function (b) { b.disabled = !on; });
   }
 
+  function requestBoard(reason) {
+    syncId = String(++msgId);
+    ws.send(JSON.stringify({ request: 'DoAction', id: syncId, action: { name: SYNC_ACTION }, args: { reason: reason } }));
+  }
+
   function connect() {
     var socket = ws = new WebSocket(WS_URL);
-    var subId, syncId, syncTimer, stateTimer;
+    var subId, syncTimer, stateTimer;
+    syncId = null;
     function sync() {
       if (syncId || socket.readyState !== 1) return;
       clearTimeout(syncTimer);
-      syncId = String(++msgId);
-      socket.send(JSON.stringify({ request: 'DoAction', id: syncId, action: { name: SYNC_ACTION }, args: { reason: 'panel-connect' } }));
+      requestBoard('panel-connect');
     }
     socket.onopen = function () {
       setStatus(false, 'connected · waiting for board');
@@ -590,6 +640,9 @@
       if (!d) return;
       if (d.type === 'linescore:update') {
         S = d;
+        unseen = {};
+        clearTimeout(boardTimer);
+        boardTimer = null;
         clearTimeout(stateTimer);
         syncError = pushError = '';
         document.querySelectorAll('[data-field]').forEach(function (el) { el._awaitingBoard = false; });
@@ -600,7 +653,7 @@
         if (legacy && inFlight) {
           var matches = inFlight.fields.every(function (f) { return f.el._live === inFlight.args[f.key].trim(); });
           finish(matches, matches ? '' : 'Legacy update did not confirm the edit. Check the board.');
-        }
+        } else pump();
       } else if (d.type === 'linescore:error') {
         pushError = 'Streamer.bot error: ' + (d.message || 'the push failed');
         paintStatus();

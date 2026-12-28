@@ -104,7 +104,7 @@ function derive(state) {
   const live = over ? null : firstOpen;
   const lead = totals[0] > totals[1] ? 0 : totals[1] > totals[0] ? 1 : null;
   const tiedAtCap = over && totals[0] === totals[1] && extraOn && shown === MAX_COLUMNS;
-  return { innings, fixed, worth, extraWorth, extraOn, cells, cell, totals, shown, over, lead, live, done, tiedAtCap };
+  return { innings, fixed, worth, extraWorth, extraOn, cells, cell, totals, shown, advanced, over, lead, live, done, tiedAtCap };
 }
 
 function columnWorth(d, i) {
@@ -326,6 +326,19 @@ function run(state, token, value, args, d) {
     return { ok: true, warn: false };
   };
 
+  // A shorter grid can reopen an extra inning. Save its position with the
+  // correction. On expansion keep the prior position, even on an old save
+  // whose stored cursor was already beyond the last recorded inning.
+  const keepPosition = (mayShrink) => {
+    if (d.fixed) return;
+    const position = mayShrink ? derive(state).advanced : d.advanced;
+    if (get(state, 'ls.live', '0') !== String(position)) state['ls.live'] = String(position);
+  };
+  const editCell = (team, i, v) => scoring(() => {
+    setCell(state, team, i, v);
+    keepPosition(v === null);
+  });
+
   const win = /^t([12])win$/.exec(token);
   if (win) {
     if (!d.fixed) return reject('winner commands need fixed points (`worth` or `preset sfl`)');
@@ -345,7 +358,7 @@ function run(state, token, value, args, d) {
     const t = Number(step[1]) - 1;
     const cur = d.cell(t, d.live);
     if (step[2] === '-' && cur === null) return reject('nothing to take away');
-    return scoring(() => setCell(state, t, d.live, clamp((cur ?? 0) + (step[2] === '+' ? 1 : -1), 0, CELL_MAX)));
+    return editCell(t, d.live, clamp((cur ?? 0) + (step[2] === '+' ? 1 : -1), 0, CELL_MAX));
   }
 
   const direct = /^t([12])$/.exec(token);
@@ -361,7 +374,7 @@ function run(state, token, value, args, d) {
       if (v === null) return invalid();
       v = clamp(v, 0, CELL_MAX);
     }
-    return scoring(() => setCell(state, Number(direct[1]) - 1, n - 1, v));
+    return editCell(Number(direct[1]) - 1, n - 1, v);
   }
 
   if (LABEL_KEYS.includes(token)) {
@@ -410,6 +423,7 @@ function run(state, token, value, args, d) {
       if (n === null) return reject('innings needs a number');
       const innings = clamp(n, 1, MAX_COLUMNS);
       state['ls.innings'] = String(innings);
+      keepPosition(innings < d.innings);
       if (d.fixed && innings > d.worth.length)
         return { ok: true, warn: true, message: `innings past the end of the points list take the extra's points (${d.extraWorth})` };
       return { ok: true, warn: false };
