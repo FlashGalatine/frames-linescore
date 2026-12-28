@@ -175,7 +175,7 @@
           field.el.classList.remove('dirty');
           // A positive ack can arrive before its board, or even after a failed
           // Push. Don't replace confirmed text with a stale value on blur.
-          if (!job.updated) field.el._awaitingBoard = true;
+          if (!job.updated || pushError) field.el._awaitingBoard = true;
         }
       });
     }
@@ -192,21 +192,26 @@
   // ── Text fields ────────────────────────────────────────────────────────────
   // Only operator input or a successful Set can clear a pending edit. An
   // unrelated update, even one displaying the same text, isn't a receipt.
+  function pendingField(el, predicate) {
+    return [inFlight].concat(queue).some(function (job) {
+      return job && job.fields.some(function (f) { return f.el === el && predicate(f, job.args[f.key]); });
+    });
+  }
   document.addEventListener('input', function (e) {
     var el = e.target;
     if (!el.dataset.field) return;
     el._revision = (el._revision || 0) + 1;
     el._awaitingBoard = false;
-    el.classList.toggle('dirty', el.value !== el._live);
+    // Returning to the previous live value is itself an edit if an earlier
+    // Set can still replace that value.
+    var pendingChange = pendingField(el, function (field, value) { return el.value !== value; });
+    el.classList.toggle('dirty', pendingChange || el.value !== el._live);
   });
   function flushFields() {
     var extra = {}, fields = [];
     document.querySelectorAll('[data-field].dirty').forEach(function (el) {
       var key = el.dataset.field;
-      var pending = [inFlight].concat(queue).some(function (job) {
-        return job && job.fields.some(function (f) { return f.el === el && f.revision === el._revision; });
-      });
-      if (pending) return;
+      if (pendingField(el, function (f) { return f.revision === el._revision; })) return;
       extra[key] = el.value;
       fields.push({ el: el, key: key, revision: el._revision });
     });
@@ -253,7 +258,8 @@
     }, ARMED_MS);
   }
   function hasScores() {
-    return !!S && S.teams.some(function (t) { return t.scores.some(function (v) { return v !== null; }); });
+    return !!S && (S.teams.some(function (t) { return t.scores.some(function (v) { return v !== null; }); }) ||
+      [inFlight].concat(queue).some(function (job) { return job && /^(?:t[12](?:win)?|next)$/.test(job.args.command); }));
   }
 
   // ── Actions ────────────────────────────────────────────────────────────────
@@ -292,7 +298,11 @@
       case 'extra': return S && send('extra', S.settings.extraOn ? 'off' : 'on');
       case 'hide': return S && send(S.hidden ? 'show' : 'hide');
       case 'new-match':
+        // Blurring a count can queue its change just before this click.
         var hasCounts = S && S.labels.some(function (label) { return label.value !== 0; });
+        hasCounts = hasCounts || [inFlight].concat(queue).some(function (job) {
+          return job && /^(ball|strike|out)$/.test(job.args.command) && Number(job.value) > 0;
+        });
         return hasScores() || hasCounts || btn.classList.contains('armed') ? armed(btn, function () { send('reset'); }) : send('reset');
     }
   });

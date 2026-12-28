@@ -165,10 +165,12 @@ export async function verifyPanelAcks(browser, controlUrl, check, newPage) {
       /timeout|timed out|unknown|uncertain|unconfirmed|not confirmed|no acknowledgement/i.test(view.status), view.status);
     await refusedSet('after timeout');
     const warning = await submit('Saved edit');
+    await update('Unrelated edit');
     await event({ type: 'linescore:error', message: 'Push failed' });
     await ack(warning, true, 'Saved, refresh without repeating');
     view = await read();
-    check('a saved edit with failed Push shows the warning', !view.dirty &&
+    check('a saved edit with failed Push keeps the saved text and shows the warning', !view.dirty &&
+      view.title === 'Saved edit' &&
       view.status.includes('Saved, refresh without repeating'), view.status);
     const ids = view.commands.map(c => c.args.rid);
     check('request IDs are distinct across reconnects', new Set(ids).size === ids.length);
@@ -192,6 +194,29 @@ export async function verifyPanelAcks(browser, controlUrl, check, newPage) {
     await reply(queued, { queueName: 'Default' });
     view = await read();
     check('Default queue warns without settling the edit', /Default/.test(view.status) && view.dirty, view.status);
+
+    await reply(await open());
+    await update('Initial');
+    const firstEdit = await submit('Submitted');
+    await edit('title', 'Initial');
+    await update('Submitted');
+    await ack(firstEdit, true);
+    view = await read();
+    check('returning to the previous value while Set is pending preserves the newer draft',
+      view.title === 'Initial' && view.dirty);
+    await page.evaluate(() => {
+      const out = document.querySelector('[data-label-value="out"]');
+      out.value = '2';
+      out.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('#new-match').click();
+    });
+    await tick(150);
+    const countEdit = (await read()).commands.at(-1);
+    await ack(countEdit, true);
+    await tick(150);
+    check('New match requires confirmation while a changed count still awaits its update',
+      countEdit.args.command === 'out' && /again/i.test(await page.textContent('#new-match')) &&
+      !(await read()).commands.some(c => c.args.command === 'reset'));
 
     await reply(await open(true));
     await update();
