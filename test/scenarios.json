@@ -1367,11 +1367,19 @@
     "args": {
      "t1name": "East",
      "t2name": "West",
+     "collabel": "GAME",
+     "extralabel": "OT",
+     "totallabel": "PTS",
      "ballname": "Games",
+     "strikename": "Rounds",
+     "outname": "Fouls",
      "title": "Finals"
     },
     "expect": {
      "title": "Finals",
+     "totalLabel": "PTS",
+     "settings": { "colLabel": "GAME", "extraLabel": "OT" },
+     "columns": [{ "label": "GAME 1" }],
      "teams": [
       {
        "name": "East"
@@ -1383,7 +1391,9 @@
      "labels": [
       {
        "name": "Games"
-      }
+      },
+      { "name": "Rounds" },
+      { "name": "Fouls" }
      ]
     }
    },
@@ -1873,6 +1883,71 @@
      ]
     }
    }
+  ]
+ },
+ {
+  "name": "team-two-name-and-team-one-decrement",
+  "steps": [
+   { "cmd": "t2name", "value": "  West Coast  ", "expect": { "teams": [{ "name": "Visitor" }, { "name": "West Coast" }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "scores": [1] }] } },
+   { "cmd": "t1-", "live": 0, "warn": false, "expect": { "teams": [{ "scores": [0], "total": 0 }, { "name": "West Coast", "scores": [null] }] } }
+  ]
+ },
+ {
+  "name": "free-after-fixed-match-ends",
+  "steps": [
+   { "cmd": "preset", "value": "sfl" },
+   { "cmd": "t1win", "source": "panel" },
+   { "cmd": "t2win", "source": "panel" },
+   { "cmd": "t1win", "source": "panel", "live": null, "expect": { "mode": "fixed", "over": true } },
+   { "cmd": "free", "columns": 3, "live": null, "expect": { "mode": "free", "over": true, "lead": 0, "teams": [{ "total": 30 }, { "total": 10 }] } }
+  ]
+ },
+ {
+  "name": "undo-retains-only-the-last-twenty-changes",
+  "steps": [
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 1 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 2 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 3 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 4 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 5 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 6 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 7 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 8 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 9 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 10 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 11 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 12 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 13 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 14 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 15 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 16 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 17 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 18 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 19 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 20 }] } },
+   { "cmd": "t1+", "expect": { "teams": [{ "total": 21 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 20 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 19 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 18 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 17 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 16 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 15 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 14 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 13 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 12 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 11 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 10 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 9 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 8 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 7 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 6 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 5 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 4 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 3 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 2 }] } },
+   { "cmd": "undo", "source": "panel", "expect": { "teams": [{ "total": 1 }] } },
+   { "cmd": "undo", "source": "panel", "warn": true, "unchanged": true, "expect": { "teams": [{ "total": 1 }] } }
   ]
  },
  {

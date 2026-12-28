@@ -8,8 +8,7 @@ public class FakeCph
 {
     public Dictionary<string, object> Globals = new Dictionary<string, object>();
     public Dictionary<string, string> Args = new Dictionary<string, string>();
-    public string LastBroadcast;
-    public int Broadcasts;
+    public List<string> Broadcasts = new List<string>();
     public int Warns;
     public bool ThrowOnGet;
     public bool ThrowOnNextBroadcast;
@@ -45,8 +44,7 @@ public class FakeCph
     public void WebsocketBroadcastJson(string json)
     {
         if (ThrowOnNextBroadcast) { ThrowOnNextBroadcast = false; throw new InvalidOperationException("forced failure"); }
-        LastBroadcast = json;
-        Broadcasts++;
+        Broadcasts.Add(json);
     }
     public void LogInfo(string message) { }
     public void LogWarn(string message) { Warns++; }

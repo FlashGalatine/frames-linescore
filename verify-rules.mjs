@@ -2,10 +2,10 @@
 // C# actions run the same table in verify-cs.mjs, which is what keeps the two in step.
 
 import { readFile } from 'node:fs/promises';
-import { checkStep } from './test/subset.mjs';
+import { checkStep, parseScenarios } from './test/subset.mjs';
 import { createState, applyCommand, buildPayload } from './rules.mjs';
 
-const scenarios = JSON.parse(await readFile(new URL('./test/scenarios.json', import.meta.url), 'utf8'));
+const scenarios = parseScenarios(await readFile(new URL('./test/scenarios.json', import.meta.url), 'utf8'));
 let passed = 0, failed = 0;
 
 for (const scenario of scenarios) {
@@ -14,15 +14,18 @@ for (const scenario of scenarios) {
   let miss = null;
   scenario.steps.forEach((step, i) => {
     if (miss) return;
-    let warned = false;
+    const previousHidden = { ...state };
+    let result;
     if (step.cmd) {
       const args = { ...(step.args || {}) };
       if (step.source) args.source = step.source;
       if (step.now !== undefined) args._now = step.now;
-      warned = applyCommand(state, step.cmd, step.value ?? '', args).warn;
+      result = applyCommand(state, step.cmd, step.value ?? '', args);
     }
     const payload = buildPayload(state);
-    const wrong = checkStep(step, payload, warned, previous);
+    const wrong = checkStep(step, payload, result?.warn ?? false, previous, {
+      ok: result?.ok, previousHidden, hidden: state,
+    });
     if (wrong) miss = `step ${i} (${step.cmd || 'no command'} ${step.value ?? ''}): ${wrong}`;
     previous = payload;
   });

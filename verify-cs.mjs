@@ -6,11 +6,16 @@
 // compiles here only if it would also need an added reference there, which it must not.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkStep } from './test/subset.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { checkStep, parseScenarios } from './test/subset.mjs';
+
+if (process.platform !== 'win32') {
+  console.log('SKIP C# action checks (Windows only)');
+  process.exit(0);
+}
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const CSC = 'C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe';
@@ -25,9 +30,16 @@ function finish() {
   process.exit(failed ? 1 : 0);
 }
 
+function failure(result) {
+  return [result.error?.message, result.signal, result.stderr, result.stdout]
+    .filter(Boolean).join('\n').trim().split(/\r?\n/).slice(0, 8).join('\n') || `exit ${result.status}`;
+}
+
+const scenarios = parseScenarios(readFileSync(join(ROOT, 'test/scenarios.json'), 'utf8'));
+
 // 1. The pasteable files must be what the sources build.
 const built = spawnSync(process.execPath, [join(ROOT, 'tools', 'build-actions.mjs'), '--check'], { encoding: 'utf8' });
-check(built.status === 0, 'generated actions match actions/src', (built.stderr || built.stdout || built.error?.message || '').trim());
+check(built.status === 0, 'generated actions match actions/src', failure(built));
 if (built.status !== 0) finish();
 
 // 2. Nothing that would need an added reference in Streamer.bot.
@@ -38,43 +50,62 @@ for (const [ns, src] of Object.entries(sources)) {
   check(src.includes('public class CPHInline'), `${FILES[ns]} declares CPHInline`);
 }
 
-// 3. Compile.
+// 3. Compile into this run's own ignored directory, including when multiple suites run at once.
 if (!existsSync(CSC)) { check(false, 'csc.exe is installed', CSC); finish(); }
-const work = mkdtempSync(join(tmpdir(), 'frames-cs-'));
-process.on('exit', () => { try { rmSync(work, { recursive: true, force: true }); } catch {} });
+const buildRoot = join(ROOT, 'from-csc');
+mkdirSync(buildRoot, { recursive: true });
+const work = mkdtempSync(join(buildRoot, 'frames-'));
+process.on('exit', () => {
+  try { rmSync(work, { recursive: true, force: true, maxRetries: 3 }); }
+  catch (error) { console.warn(`Could not remove ${work}: ${error.message}`); }
+});
 const compileFiles = [];
 for (const [ns, src] of Object.entries(sources)) {
   const file = join(work, FILES[ns]);
   writeFileSync(file, `namespace ${ns} {\n${src.replace('public class CPHInline', 'public partial class CPHInline')}\n}\n`, 'utf8');
   compileFiles.push(file);
 }
-compileFiles.push(resolve(ROOT, 'test/cs/FakeCph.cs'), resolve(ROOT, 'test/cs/Driver.cs'));
+compileFiles.push(join(ROOT, 'test/cs/FakeCph.cs'), join(ROOT, 'test/cs/Driver.cs'));
 const exe = join(work, 'driver.exe');
 const csc = spawnSync(CSC, ['/noconfig', '/nologo', '/codepage:65001', '/target:exe', `/out:${exe}`, '/warn:4', ...compileFiles], { encoding: 'utf8' });
-check(csc.status === 0, 'compiles under C# 5 with mscorlib only', (csc.stdout || '').split('\n').filter((l) => /error/.test(l)).slice(0, 8).join('\n'));
-const warnings = (csc.stdout || '').split('\n').filter((l) => /warning CS/.test(l));
-check(warnings.length === 0, 'compiles with no warnings', warnings.slice(0, 8).join('\n'));
+check(csc.status === 0, 'compiles under C# 5 with mscorlib only', failure(csc));
 if (csc.status !== 0) finish();
+const warnings = csc.stdout.split('\n').filter((l) => /warning CS/.test(l));
+check(warnings.length === 0, 'compiles with no warnings', warnings.slice(0, 8).join('\n'));
 
-// ── Driving the actions ──────────────────────────────────────────────────────
+// Each PUSH or RUN produces one row. Keep the actual messages separate from the
+// independent board snapshot, so reading back the board cannot hide a missed Push.
 const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');
 const unb64 = (s) => Buffer.from(s, 'base64').toString('utf8');
 const run = (args) => ['RUN', ...Object.entries(args).map(([k, v]) => `${b64(k)}:${b64(v)}`)].join('\t');
 const seed = (k, v) => `SEED\t${b64(k)}\t${b64(v)}`;
 
-function drive(lines) {
-  const r = spawnSync(exe, [], { input: lines.join('\n') + '\n', encoding: 'utf8', maxBuffer: 1 << 26 });
-  if (r.status !== 0) throw new Error(`driver failed: ${r.stderr || r.stdout}`);
-  return r.stdout.split(/\r?\n/).filter(Boolean).map((l) => {
-    const f = l.split('\t');
-    return { json: unb64(f[1]), warns: Number(f[2]), ok: f[3] === 'True', broadcasts: Number(f[4]) };
-  });
+function decode(line) {
+  const [tag, status, warns, board, fields, ...events] = line.split('\t');
+  if (tag !== 'P' || !['True', 'False'].includes(status) || fields === undefined)
+    throw new Error('malformed C# driver row');
+  const hidden = Object.fromEntries(fields ? fields.split(',').map(pair => pair.split(':').map(unb64)) : []);
+  return {
+    ok: status === 'True', warns: Number(warns), hidden, payload: JSON.parse(unb64(board)),
+    messages: events.map(event => JSON.parse(unb64(event))),
+  };
 }
 
-// 4. The scenario table.
-const scenarios = JSON.parse(readFileSync(join(ROOT, 'test/scenarios.json'), 'utf8'));
+function commandEffects({ok, messages, payload}) {
+  const updates = messages.filter(m => m.type === 'linescore:update');
+  const errors = messages.filter(m => m.type === 'linescore:error');
+  const acks = messages.filter(m => m.type === 'linescore:ack');
+  const other = messages.length - updates.length - errors.length - acks.length;
+  if (updates.length !== Number(ok) || errors.length || acks.length || other)
+    return `Execute() returned ${ok}, expected ${Number(ok)} linescore:update only, got ${updates.length} updates, ${errors.length} errors, ${acks.length} acks, ${other} other`;
+  if (ok && !isDeepStrictEqual(updates[0], payload)) return 'broadcast differs from board readback';
+  return null;
+}
+
+// 4. Queue all test inputs before starting the one driver process. RESET isolates cases.
+const cases = [];
 for (const scenario of scenarios) {
-  const lines = ['RESET', ...Object.entries(scenario.seed || {}).map(([k, v]) => seed(k, v)), 'PUSH'];
+  const lines = [...Object.entries(scenario.seed || {}).map(([k, v]) => seed(k, v)), 'PUSH'];
   for (const step of scenario.steps) {
     if (!step.cmd) { lines.push('PUSH'); continue; }
     const args = { command: step.cmd, value: step.value ?? '', ...(step.args || {}) };
@@ -82,20 +113,29 @@ for (const scenario of scenarios) {
     if (step.now !== undefined) args._now = step.now;
     lines.push(run(args));
   }
-  let miss = null;
-  try {
-    const out = drive(lines);
-    let previous = JSON.parse(out[0].json);
-    scenario.steps.forEach((step, i) => {
-      if (miss) return;
-      let payload;
-      try { payload = JSON.parse(out[i + 1].json); } catch (e) { miss = `step ${i}: invalid JSON: ${e.message}`; return; }
-      const wrong = checkStep(step, payload, step.cmd ? out[i + 1].warns > 0 : false, previous);
-      if (wrong) miss = `step ${i} (${step.cmd || 'no command'} ${step.value ?? ''}): ${wrong}`;
-      previous = payload;
-    });
-  } catch (e) { miss = e.message; }
-  check(!miss, `scenario ${scenario.name}`, miss);
+  cases.push({ name: `scenario ${scenario.name}`, lines, verify(results) {
+    let previous = results[0];
+    if (!previous.ok || previous.payload.type !== 'linescore:update') return 'initial Push failed';
+    for (const [i, step] of scenario.steps.entries()) {
+      const out = results[i + 1];
+      if (!step.cmd && (!out.ok || out.payload.type !== 'linescore:update')) return `step ${i}: Push failed`;
+      const wrong = (step.cmd && commandEffects(out)) || checkStep(step, out.payload, out.warns > 0, previous.payload,
+        { ok: out.ok, hidden: out.hidden, previousHidden: previous.hidden });
+      if (wrong) return `step ${i} (${step.cmd || 'no command'} ${step.value ?? ''}): ${wrong}`;
+      previous = out;
+    }
+  } });
+}
+
+// Each extra check below drives one action, optionally after setting up a special global or fault.
+function single(name, lines, test) {
+  cases.push({ name, lines, verify([out]) {
+    if (lines.at(-1).startsWith('RUN\t')) {
+      const wrong = commandEffects(out);
+      if (wrong || !out.ok) return wrong || 'Execute() returned false';
+    }
+    if (!test(out.payload, out)) return JSON.stringify(out).slice(0, 300);
+  } });
 }
 
 // 5. The three calling styles reach the same result.
@@ -105,35 +145,43 @@ const styles = {
   'Stream Deck (command + value)': { command: 't1', value: '3 20' },
 };
 for (const [name, args] of Object.entries(styles)) {
-  const [out] = drive(['RESET', run(args)]);
-  check(JSON.parse(out.json).teams[0].scores[2] === 20, `calling style: ${name}`, out.json.slice(0, 200));
+  single(`calling style: ${name}`, [run(args)], p => p.teams[0].scores[2] === 20);
 }
-const [plus] = drive(['RESET', run({ command: '!t1+', rawInput: '' })]);
-check(JSON.parse(plus.json).teams[0].scores[0] === 1, 'calling style: dedicated !t1+', plus.json.slice(0, 200));
-const [dispatchName] = drive(['RESET', run({ command: '!ls', input0: 't1name', rawInput: 't1name Team East Coast' })]);
-check(JSON.parse(dispatchName.json).teams[0].name === 'Team East Coast', 'calling style: dispatch keeps a multi-word value');
+single('calling style: dedicated !t1+', [run({ command: '!t1+', rawInput: '' })], p => p.teams[0].scores[0] === 1);
+single('calling style: dispatch keeps a multi-word value', [run({ command: '!ls', input0: 't1name', rawInput: 't1name Team East Coast' })],
+  p => p.teams[0].name === 'Team East Coast');
 
-// 6. JSON round trip: awkward team names survive exactly (Review Focus).
+// 6. JSON round trip: awkward team names survive exactly.
 for (const name of ['Team "East" \\ Coast', 'Line\nBreak', 'Tab\there', 'NFC | Phoxx', 'Ünï 🥊 名前', 'ends with \\']) {
-  const [out] = drive(['RESET', run({ command: 'setmany', t1name: name })]);
-  let got = null;
-  try { got = JSON.parse(out.json).teams[0].name; } catch (e) { got = 'invalid JSON: ' + e.message; }
-  check(got === name, `JSON round trip: ${JSON.stringify(name)}`, JSON.stringify(got));
+  single(`JSON round trip: ${JSON.stringify(name)}`, [run({ command: 'setmany', t1name: name })], p => p.teams[0].name === name);
 }
 
-// 7. A hand-edited global can't stop the board: a number in a string variable still reads,
-//    and an unreadable one falls back to its default.
-const [typed] = drive(['RESET', `SEEDINT\t${b64('ls.innings')}\t${b64('5')}`, 'PUSH']);
-check(JSON.parse(typed.json).columns?.length === 5, 'a global stored as a number still reads', typed.json.slice(0, 120));
-const [typedCmd] = drive(['RESET', `SEEDINT\t${b64('ls.innings')}\t${b64('5')}`, run({ command: 't1', value: '1 7' })]);
-check(typedCmd.ok && JSON.parse(typedCmd.json).teams?.[0].scores[0] === 7, 'and a command still works alongside it', typedCmd.json.slice(0, 120));
-const [unreadable] = drive(['RESET', 'THROW\t1', 'PUSH']);
-check(JSON.parse(unreadable.json).columns?.length === 9 && unreadable.ok, 'an unreadable global falls back to its default', unreadable.json.slice(0, 120));
+// 7. A hand-edited global can't stop the board.
+const typed = `SEEDINT\t${b64('ls.innings')}\t${b64('5')}`;
+single('a global stored as a number still reads', [typed, 'PUSH'], (p, out) => out.ok && p.columns.length === 5);
+single('and a command still works alongside it', [typed, run({ command: 't1', value: '1 7' })], p => p.teams[0].scores[0] === 7);
+single('an unreadable global falls back to its default', ['THROW\t1', 'PUSH'], (p, out) => out.ok && p.columns.length === 9);
 
-// 8. A failing push tells the overlays instead of going quiet.
-const failing = drive(['RESET', 'FAILBROADCAST', 'PUSH']);
-const failure = JSON.parse(failing[0].json);
-check(failure.type === 'linescore:error' && typeof failure.message === 'string', 'a push failure broadcasts linescore:error', failing[0].json);
-check(failing[0].ok === false && failing[0].warns === 1 && failing[0].broadcasts === 1, 'a push failure logs once and returns false', JSON.stringify(failing[0]));
+// 8. A failing Push tells the overlays instead of going quiet.
+single('a push failure broadcasts linescore:error', ['FAILBROADCAST', 'PUSH'],
+  p => p.type === 'linescore:error' && typeof p.message === 'string');
+single('a push failure logs once and returns false', ['FAILBROADCAST', 'PUSH'],
+  (p, out) => !out.ok && out.warns === 1 && out.messages.length === 1);
 
+const input = cases.flatMap(({ lines }) => ['RESET', ...lines]).join('\n') + '\n';
+const driver = spawnSync(exe, [], { input, encoding: 'utf8', maxBuffer: 1 << 26, timeout: 60000 });
+if (driver.status !== 0) { check(false, 'C# driver', failure(driver)); finish(); }
+
+const rows = driver.stdout.split(/\r?\n/).filter(Boolean);
+let offset = 0;
+for (const {name, lines, verify} of cases) {
+  const count = lines.filter(line => line === 'PUSH' || line.startsWith('RUN\t')).length;
+  const output = rows.slice(offset, offset + count);
+  offset += count;
+  try {
+    const miss = verify(output.map(decode));
+    check(!miss, name, miss);
+  } catch (e) { check(false, name, e.message); }
+}
+if (offset !== rows.length) check(false, 'driver result count', `got ${rows.length}, want ${offset}`);
 finish();
