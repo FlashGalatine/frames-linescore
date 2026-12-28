@@ -1,5 +1,22 @@
 [
  {
+  "name": "ignore-command-cooldown",
+  "steps": [
+   { "cmd": "!ls", "args": { "__source": "CommandCooldown", "commandId": "ls", "input0": "t1+", "rawInput": "t1+" }, "warn": true, "unchanged": true },
+   { "cmd": "!ls", "args": { "__source": "CommandTriggered", "commandId": "ls", "input0": "t1+", "rawInput": "t1+" }, "expect": { "teams": [{ "scores": [1] }] } },
+   { "cmd": "reset", "args": { "__source": "CommandCooldown", "rid": "cooldown" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "panel-receipts",
+  "steps": [
+   { "cmd": "t2-", "source": "panel", "args": { "rid": "bad-1" }, "unchanged": true, "warn": true },
+   { "cmd": "t1+", "source": "panel", "args": { "rid": "ok \"a\"\\\n🎛" }, "expect": { "teams": [{ "scores": [1] }] } },
+   { "cmd": "undo", "source": "panel", "args": { "rid": "undo" }, "expect": { "teams": [{ "scores": [null] }] } },
+   { "cmd": "undo", "source": "panel", "args": { "rid": "no history" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
   "name": "sfl-full-run",
   "steps": [
    {

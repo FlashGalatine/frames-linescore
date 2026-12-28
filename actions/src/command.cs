@@ -19,6 +19,57 @@ public class CPHInline
 
     public bool Execute()
     {
+        string rid = null, message = null;
+        bool saved = false;
+        try
+        {
+            rid = Arg("rid", null);
+            if (Arg("__source", "") == "CommandCooldown")
+            {
+                message = "Ignored Command Cooldown. Use Command Triggered.";
+                CPH.LogWarn("[Linescore Command] " + message);
+                return false;
+            }
+
+            saved = ProcessCommand(ref message);
+            if (!saved) return false;
+            if (CPH.RunAction("Linescore Push")) return true;
+            message = SavedWithoutPush;
+            ReportError(message);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            message = saved ? SavedWithoutPush : "Command failed. Check the board before trying again.";
+            ReportError(message, ex);
+            return false;
+        }
+        finally
+        {
+            // ok means Apply succeeded, even if the subsequent Push failed. Never
+            // tell an operator to repeat a saved score or send a second receipt.
+            if (!string.IsNullOrEmpty(rid))
+                Notify("{\"type\":\"linescore:ack\",\"rid\":" + JsonStr(rid) +
+                    ",\"ok\":" + (saved ? "true" : "false") + ",\"message\":" + JsonStr(message) + "}");
+        }
+    }
+
+    const string SavedWithoutPush = "Saved, but Linescore Push failed. Refresh the board without repeating the command.";
+
+    void ReportError(string message, Exception ex = null)
+    {
+        CPH.LogWarn("[Linescore Command] " + message + (ex == null ? "" : " " + ex));
+        Notify("{\"type\":\"linescore:error\",\"message\":" + JsonStr(message) + "}");
+    }
+
+    void Notify(string json)
+    {
+        try { CPH.WebsocketBroadcastJson(json); }
+        catch (Exception ex) { CPH.LogWarn("[Linescore Command] Could not send notification: " + ex); }
+    }
+
+    bool ProcessCommand(ref string warning)
+    {
         // 1) Token: prefer the `command` arg (chat match or Stream Deck), strip a
         //    leading prefix like '!', and take just the first word.
         string cmdArg = (Arg("command", "") ?? "").Trim();
@@ -48,19 +99,15 @@ public class CPHInline
         CPH.LogInfo("[Linescore Command] token='" + token + "' value='" + value + "'");
 
         Derived before = Derive();
-        string warning = null;
         if (!Apply(token, value, before, ref warning))
         {
-            CPH.LogWarn("[Linescore Command] ignored: '" + token + " " + value + "' — " + (warning ?? "not a command this can do now"));
+            warning = warning ?? "not a command this can do now";
+            CPH.LogWarn("[Linescore Command] ignored: '" + token + " " + value + "' — " + warning);
             return false;
         }
-        if (warning != null) CPH.LogWarn("[Linescore Command] " + warning);
         if (!before.TiedAtCap && Derive().TiedAtCap)
-            CPH.LogWarn("[Linescore Command] still tied at the " + MaxColumns + "-column cap: no more columns, so it stands as a draw.");
-
-        // Same action the overlay's DoAction-on-connect fires, so live edits and sync
-        // share one code path.
-        CPH.RunAction("Linescore Push");
+            warning = "Still tied at the " + MaxColumns + "-column cap. The result is a draw.";
+        if (warning != null) CPH.LogWarn("[Linescore Command] " + warning);
         return true;
     }
 

@@ -91,13 +91,15 @@ function decode(line) {
   };
 }
 
-function commandEffects({ok, messages, payload}) {
+function commandEffects({ok, messages, payload}, rid) {
   const updates = messages.filter(m => m.type === 'linescore:update');
   const errors = messages.filter(m => m.type === 'linescore:error');
   const acks = messages.filter(m => m.type === 'linescore:ack');
   const other = messages.length - updates.length - errors.length - acks.length;
-  if (updates.length !== Number(ok) || errors.length || acks.length || other)
-    return `Execute() returned ${ok}, expected ${Number(ok)} linescore:update only, got ${updates.length} updates, ${errors.length} errors, ${acks.length} acks, ${other} other`;
+  if (updates.length !== Number(ok) || errors.length || acks.length !== Number(!!rid) || other)
+    return `Execute() returned ${ok}, got ${updates.length} updates, ${errors.length} errors, ${acks.length} acks, ${other} other`;
+  if (rid && (acks[0].rid !== rid || acks[0].ok !== ok || typeof acks[0].message !== 'string' ||
+      (!ok && !acks[0].message.trim()))) return 'acknowledgement has the wrong ID, outcome or message';
   if (ok && !isDeepStrictEqual(updates[0], payload)) return 'broadcast differs from board readback';
   return null;
 }
@@ -116,7 +118,7 @@ for (const scenario of scenarios) {
     for (const [i, step] of scenario.steps.entries()) {
       const out = results[i + 1];
       if (!step.cmd && (!out.ok || out.payload.type !== 'linescore:update')) return `step ${i}: Push failed`;
-      const wrong = (step.cmd && commandEffects(out)) || checkStep(step, out.payload, out.warns > 0, previous.payload,
+      const wrong = (step.cmd && commandEffects(out, step.args?.rid)) || checkStep(step, out.payload, out.warns > 0, previous.payload,
         { ok: out.ok, hidden: out.hidden, previousHidden: previous.hidden });
       if (wrong) return `step ${i} (${step.cmd || 'no command'} ${step.value ?? ''}): ${wrong}`;
       previous = out;
@@ -151,6 +153,22 @@ single('a push failure broadcasts linescore:error', ['FAILBROADCAST', 'PUSH'],
   p => p.type === 'linescore:error' && typeof p.message === 'string');
 single('a push failure logs once and returns false', ['FAILBROADCAST', 'PUSH'],
   (p, out) => !out.ok && out.warns === 1 && out.messages.length === 1);
+
+// A failed delivery after Apply must never make a client repeat a saved edit.
+for (const fault of ['NORUN', 'FAILRUN', 'FAILSET']) {
+  const saved = fault !== 'FAILSET';
+  cases.push({
+    name: 'Command reports ' + fault + ' separately from a refusal',
+    lines: [fault, run({ command: 't1+', rid: 'test' })],
+    verify([out]) {
+      const [error, ack] = out.messages;
+      if (out.ok || !out.warns || out.messages.length !== 2 || error?.type !== 'linescore:error' ||
+          !error.message || ack?.type !== 'linescore:ack' || ack.rid !== 'test' || ack.ok !== saved ||
+          ack.message !== error.message || (saved && !/saved/i.test(ack.message)) ||
+          out.payload.teams[0].total !== Number(saved)) return JSON.stringify(out.messages);
+    },
+  });
+}
 
 const input = cases.flatMap(({ lines }) => ['RESET', ...lines]).join('\n') + '\n';
 const driver = spawnSync(exe, [], { input, encoding: 'utf8', maxBuffer: 1 << 26, timeout: 60000 });

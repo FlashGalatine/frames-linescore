@@ -12,6 +12,9 @@ public class FakeCph
     public int Warns;
     public bool ThrowOnGet;
     public bool ThrowOnNextBroadcast;
+    public bool ThrowOnSet;
+    public bool ThrowOnRun;
+    public bool RejectRun;
 
     public bool TryGetArg<T>(string key, out T value)
     {
@@ -32,12 +35,15 @@ public class FakeCph
 
     public void SetGlobalVar(string key, object value, bool persisted)
     {
+        if (ThrowOnSet) throw new InvalidOperationException("forced write failure");
         Globals[key] = Convert.ToString(value, CultureInfo.InvariantCulture);
     }
 
     public bool RunAction(string name)
     {
         if (name != "Linescore Push") throw new InvalidOperationException("unexpected action: " + name);
+        if (ThrowOnRun) throw new InvalidOperationException("forced invocation failure");
+        if (RejectRun) return false;
         return new Push.CPHInline().Execute();
     }
 

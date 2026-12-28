@@ -288,10 +288,13 @@ function parseCommand(command, value, { rawInput, input0 }) {
 }
 
 export function applyCommand(state, command, valueIn, args = {}) {
+  if (args.__source === 'CommandCooldown')
+    return { ...REJECT, message: 'Ignored Command Cooldown. Use Command Triggered.' };
   const [token, value] = parseCommand(command, valueIn, args);
   const before = derive(state);
   const result = run(state, token, value, args, before);
-  if (result.ok && !before.tiedAtCap && derive(state).tiedAtCap) return { ok: true, warn: true };
+  if (result.ok && !before.tiedAtCap && derive(state).tiedAtCap)
+    return { ok: true, warn: true, message: 'Still tied at the 12-column cap. The result is a draw.' };
   return result;
 }
 

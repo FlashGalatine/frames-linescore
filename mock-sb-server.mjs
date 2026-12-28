@@ -186,8 +186,8 @@ wss.on('listening', () => console.log(`[mock] WS    ws://127.0.0.1:${WS_PORT}`))
 function send(msg) {
   for (const ws of clients) { if (ws.subscribedCustom) { try { ws.send(msg); } catch {} } }
 }
-function broadcast() {
-  send(customEvent(failPush ? { type: 'linescore:error', message: 'Mock Linescore Push failed' } : buildPayload(state)));
+function broadcast(error = 'Mock Linescore Push failed') {
+  send(customEvent(failPush ? { type: 'linescore:error', message: error } : buildPayload(state)));
 }
 
 function queueAction(name, args) {
@@ -216,15 +216,19 @@ function execute(name, input, board) {
   run(command, value, args, board);
 }
 
-// One Linescore Command: like the C#, a rejected command broadcasts nothing.
+// Refusals skip the board update. A supplied request ID still gets a receipt.
 function run(command, value, args, board = state) {
   commandLog.push({ command, value: value ?? '', ...args });
   const r = applyCommand(board, command, value, args);
+  let message = r.message ?? (r.ok ? '' : 'Command refused. Check the board and arguments.');
   if (r.warn) console.log(`[mock] warning on ${command} ${value}`);
   if (r.ok) {
     if (board !== state) Object.assign(state, board);
-    broadcast();
+    if (failPush) message = 'Saved, but Linescore Push failed. Refresh the board without repeating the command.';
+    broadcast(message);
   }
+  const rid = String(args.rid ?? '');
+  if (rid) send(customEvent({ type: 'linescore:ack', rid, ok: r.ok, message }));
   return r;
 }
 

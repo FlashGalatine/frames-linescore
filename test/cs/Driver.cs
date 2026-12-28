@@ -5,6 +5,8 @@
 //   SEEDINT key value         sets a global variable to a number, not a string
 //   THROW 1|0                 makes GetGlobalVar throw (or stop throwing)
 //   FAILBROADCAST             makes the next broadcast throw
+//   FAILSET / FAILRUN         makes a write / RunAction throw
+//   NORUN                     makes RunAction return false without starting Push
 //   PUSH                      runs Linescore Push
 //   RUN   name:value ...       runs Linescore Command with those args
 // After PUSH and RUN: P  <Execute result>  <warn count>  <board>  <hidden state>  [broadcast ...]
@@ -64,6 +66,9 @@ public static class Driver
                 case "SEEDINT": cph.Globals[Unb64(f[1])] = int.Parse(Unb64(f[2])); break;
                 case "THROW": cph.ThrowOnGet = f[1] == "1"; break;
                 case "FAILBROADCAST": cph.ThrowOnNextBroadcast = true; break;
+                case "FAILSET": cph.ThrowOnSet = true; break;
+                case "FAILRUN": cph.ThrowOnRun = true; break;
+                case "NORUN": cph.RejectRun = true; break;
                 case "PUSH": Execute(cph, false); break;
                 case "RUN":
                 {
