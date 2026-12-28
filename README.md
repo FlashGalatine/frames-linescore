@@ -38,7 +38,7 @@ or with **<> Code → Download ZIP** on the repo page, extracted somewhere. `<re
 
    **Put both actions in one blocking queue.** In Streamer.bot's action queues, create a queue named `Frames`, enable **Blocking** and assign both `Linescore Command` and `Linescore Push` to it. Leave the global `Default` queue unchanged. If you already have both actions, just change their queue assignments. No new paste is needed for this step.
 
-   This keeps simultaneous commands from sharing arguments and losing a score change. In a separate test action on Streamer.bot 1.0.7, back-to-back calls mixed arguments in 25 of 25 trials on the nonblocking Default queue and 0 of 25 on a blocking queue.
+   This keeps simultaneous commands from sharing arguments and losing a score change. On Streamer.bot 1.0.7, a standalone test action mixed arguments in 25 of 25 trials on the nonblocking Default queue and 0 of 25 on a blocking queue. With both Frames actions on the blocking queue, a panel **Set** produced one board update. Two back-to-back name changes sent over WebSocket produced two updates in order, both before and after a restart.
 
 4. **Your streaming app:** add a Browser Source at its native size:
 
