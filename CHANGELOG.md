@@ -4,6 +4,16 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-28
+
+### Changed
+
+- `npm run verify` checks generated actions on every platform and runs the C# suite on Windows. The driver now runs once per suite and reports missing or duplicate board updates, incorrect command results and changes to undo history or repeat guards on refusal.
+- The mock distinguishes queue receipts from board updates. Transport tests now cover reconnects, missing actions, overlapping commands and failed pushes.
+- Browser checks use dedicated mock ports and a fake socket for invalid port inputs. `npm run shots` writes to a temporary folder by default. Use `npm run shots -- --docs` to refresh the tracked screenshots.
+
+These are development changes. Existing installations need no action re-paste or overlay refresh.
+
 ## [0.1.14] - 2026-12-28
 
 ### Changed
