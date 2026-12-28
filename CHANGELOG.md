@@ -4,6 +4,16 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-28
+
+**Existing installations** — Copy `frames-shared` and reload the control dock. If the dock uses a bundled copy of the panel, refresh that copy too. The Sprint 3 actions need no further changes. With older actions, select `?legacy=1` explicitly until both actions have been updated.
+
+### Fixed
+
+- The panel waits for each command's acknowledgement. It keeps unsaved edits through unrelated updates, refusal, timeout and disconnect, and reports saved changes whose Push failed. It warns about missing actions, a missing initial board and use of the Default queue.
+- An amber marker identifies edited text. Returning to the current value releases the field for live updates. Invalid numbers revert locally. Holding Enter cannot repeatedly undo or confirm a reset.
+- Rapid innings adjustments apply in order. Switching to fixed points uses the current format. The final free inning offers **End match**, and **New match** requests confirmation even when only counts are set.
+
 ## [0.1.27] - 2026-12-28
 
 **Existing installations** — Update both generated actions together off stream. Re-paste **Linescore Push** and **Linescore Command**, then use **Save and Compile** for each. Keep both on the blocking Frames queue. This includes the scoring fixes in 0.1.22. Check the highlighted inning on any saved free-entry board.

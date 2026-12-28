@@ -1,6 +1,6 @@
 # Frames remediation plan
 
-Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprint 0 verified the queue setup, Sprint 1 strengthened the tests and Sprint 2 corrected the scoring rules. **Sprint 3 actions are installed on the test system.** Two input checks remain before the Sprint 4 panel work.
+Reviewed 28 December 2026 against `aa50114` (package 0.1.0). Sprint 0 verified the queue setup, Sprint 1 strengthened the tests and Sprint 2 corrected the scoring rules. The paired Sprint 3 actions and Sprint 4 panel are ready for use together. **Sprint 5 covers Ballpark.**
 
 ## What the review reproduced
 
@@ -60,7 +60,7 @@ The shared cases now cover `next` through a tie, the 12-column cap, extra labels
 
 **Off-stream results.** All 25 local WebSocket steps matched the expected results. Three innings ended at 3–2 on Next. In the one-inning case 2–1 and 2–2 stayed live until Next opened the extra. Both blank minuses were refused. Two consecutive explicit wins scored 20 points and two undos reversed them. All 22 accepted commands sent one update each. The three refusals sent none. Every request had one matching acknowledgement. The board and original undo history were restored.
 
-**Pending input checks.** Repeat the baseball sequence through actual moderator chat and press a bound Stream Deck key twice. The WebSocket tests supplied chat and button arguments directly. Only the compiled tests verified the cooldown branch and forced Push failures.
+**Input checks accepted.** The maintainer accepted the local WebSocket dispatch and explicit button tests in place of posting to moderator chat and pressing a physical Stream Deck key. Only the compiled tests verified the cooldown branch and forced Push failures.
 
 - Apply the 30-second guard only to chat runs carrying `commandId`. Exercise chat repeats at the boundary and mixed chat, panel, hotkey and Stream Deck sequences. Keep `_now` test-only and ignore cooldown triggers using the value observed in Sprint 0.
 - Limit team names to 64 characters, the title to 80 and labels and count names to 24. Warn on truncation. Cover numeric arguments using the observed conversion behavior.
@@ -69,14 +69,14 @@ The shared cases now cover `next` through a tie, the 12-column cap, extra labels
 
 ### 4. Keep panel edits until confirmed (FRM-08, FRM-09)
 
-[The panel](../frames-shared/control.html) currently clears edited fields when Set is queued and releases its queue on any update or error. A queued `DoAction` reply confirms receipt only.
+[The panel](../frames-shared/control.html) now uses a unique request ID for each command. A queued `DoAction` reply confirms receipt only. [The browser tests](../test/panel-acks.mjs) control the order of receipts, board updates, errors and acknowledgements.
 
 1. Give each command a unique `rid`. With an acknowledgement-capable action, only a matching `linescore:ack` settles the command. Preserve edits on refusal, disconnect or timeout. On success clear only the submitted values that have not been edited again. Display nonempty messages even on success. A saved edit can have a failed Push, with error events before its positive acknowledgement. Ignore late or unrelated replies and avoid automatic replay.
 2. Test the **first Set** on connect. Change the title, queue a score increment, deliver an unrelated board update, then reject the title. The edit must survive, the increment must wait for the matching response and the refusal reason must be visible. Repeat after a successful command, reconnect and timeout. Test a matching success and an edit made while waiting.
 3. Keep compatibility with older actions in a separately identified legacy mode. Silence or the next board update cannot establish that an action is old. Test missing actions, a Default queue warning and three seconds without state.
 4. Mark edited fields, clear that mark when the live value is restored, ignore held keys and restore invalid numbers without sending them. Check rapid inning adjustments, changing scoring modes, New match confirmation when only counts are set and **End match** on the last free-entry inning.
 
-Run the isolated panel tests with both action versions. Copy `frames-shared` and reload the dock.
+**Compatibility.** The default panel expects the Sprint 3 action pair. The explicit `legacy=1` option also passed a separate browser check against the 0.1.22 mock without acknowledgements. Deploy `frames-shared`, update any bundled local copy and reload the dock.
 
 ### 5–7. Finish the theme, documentation and release
 
