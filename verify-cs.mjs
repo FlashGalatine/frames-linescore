@@ -80,7 +80,8 @@ check(warnings.length === 0, 'compiles with no warnings', warnings.slice(0, 8).j
 // independent board snapshot, so reading back the board cannot hide a missed Push.
 const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');
 const unb64 = (s) => Buffer.from(s, 'base64').toString('utf8');
-const run = (args) => ['RUN', ...Object.entries(args).map(([k, v]) => `${b64(k)}:${b64(v)}`)].join('\t');
+const run = (args) => ['RUN', ...Object.entries(args).map(([k, v]) =>
+  `${b64(k)}:${b64(v)}${Number.isSafeInteger(v) ? ':i64' : ''}`)].join('\t');
 const seed = (k, v) => `SEED\t${b64(k)}\t${b64(v)}`;
 
 function decode(line) {

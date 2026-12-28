@@ -1779,6 +1779,120 @@
   ]
  },
  {
+  "name": "team-and-title-limits",
+  "steps": [
+   { "cmd": "t1name", "value": "Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "teams": [{ "name": "Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "t1name", "value": "Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "teams": [{ "name": "Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "t2name", "value": "Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "teams": [{}, { "name": "Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "t2name", "value": "Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "teams": [{}, { "name": "Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "title", "value": "Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "title": "Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" } },
+   { "cmd": "title", "value": "Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "title": "Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" } }
+  ]
+ },
+ {
+  "name": "label-limits",
+  "steps": [
+   { "cmd": "collabel", "value": "Setaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "settings": { "colLabel": "Setaaaaaaaaaaaaaaaaaaaa!" } } },
+   { "cmd": "collabel", "value": "Setbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "settings": { "colLabel": "Setbbbbbbbbbbbbbbbbbbbb!" } } },
+   { "cmd": "extralabel", "value": "OTaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "settings": { "extraLabel": "OTaaaaaaaaaaaaaaaaaaaaa!" } } },
+   { "cmd": "extralabel", "value": "OTbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "settings": { "extraLabel": "OTbbbbbbbbbbbbbbbbbbbbb!" } } },
+   { "cmd": "totallabel", "value": "PTSaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "totalLabel": "PTSaaaaaaaaaaaaaaaaaaaa!" } },
+   { "cmd": "totallabel", "value": "PTSbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "totalLabel": "PTSbbbbbbbbbbbbbbbbbbbb!" } }
+  ]
+ },
+ {
+  "name": "count-name-limits",
+  "steps": [
+   { "cmd": "ball", "value": "name Ball\naaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "labels": [{ "name": "Ball\naaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "ball", "value": "name Ball\nbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "labels": [{ "name": "Ball\nbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "strike", "value": "name Kaaaaaaaaaaaaaaaaaaaaaa!", "warn": false, "expect": { "labels": [{}, { "name": "Kaaaaaaaaaaaaaaaaaaaaaa!" }] } },
+   { "cmd": "strike", "value": "name Kbbbbbbbbbbbbbbbbbbbbbb!X", "warn": true, "expect": { "labels": [{}, { "name": "Kbbbbbbbbbbbbbbbbbbbbbb!" }] } },
+   { "cmd": "out", "value": "name Outaaaaaaaaaaaaaaaaaaaa🥊", "warn": false, "expect": { "labels": [{}, {}, { "name": "Outaaaaaaaaaaaaaaaaaaaa🥊" }] } },
+   { "cmd": "out", "value": "name Outbbbbbbbbbbbbbbbbbbbb🥊X", "warn": true, "expect": { "labels": [{}, {}, { "name": "Outbbbbbbbbbbbbbbbbbbbb🥊" }] } }
+  ]
+ },
+ {
+  "name": "setmany-text-limits",
+  "steps": [
+   {
+    "cmd": "setmany", "warn": false,
+    "args": {
+     "t1name": " Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa! ",
+     "t2name": " Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa! ",
+     "title": " Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa! ",
+     "collabel": " Setaaaaaaaaaaaaaaaaaaaa! ",
+     "extralabel": " OTaaaaaaaaaaaaaaaaaaaaa! ",
+     "totallabel": " PTSaaaaaaaaaaaaaaaaaaaa! ",
+     "ballname": " Ball\naaaaaaaaaaaaaaaaaa! ",
+     "strikename": " Kaaaaaaaaaaaaaaaaaaaaaa! ",
+     "outname": " Outaaaaaaaaaaaaaaaaaaaa🥊 "
+    },
+    "expect": {
+     "teams": [{ "name": "Homeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }, { "name": "Awayaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }],
+     "title": "Gameaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!",
+     "settings": { "colLabel": "Setaaaaaaaaaaaaaaaaaaaa!", "extraLabel": "OTaaaaaaaaaaaaaaaaaaaaa!" },
+     "totalLabel": "PTSaaaaaaaaaaaaaaaaaaaa!",
+     "labels": [{ "name": "Ball\naaaaaaaaaaaaaaaaaa!" }, { "name": "Kaaaaaaaaaaaaaaaaaaaaaa!" }, { "name": "Outaaaaaaaaaaaaaaaaaaaa🥊" }]
+    }
+   },
+   {
+    "cmd": "setmany", "warn": true,
+    "args": {
+     "t1name": " Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "t2name": " Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "title": " Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "collabel": " Setbbbbbbbbbbbbbbbbbbbb!X ",
+     "extralabel": " OTbbbbbbbbbbbbbbbbbbbbb!X ",
+     "totallabel": " PTSbbbbbbbbbbbbbbbbbbbb!X ",
+     "ballname": " Ball\nbbbbbbbbbbbbbbbbbb!X ",
+     "strikename": " Kbbbbbbbbbbbbbbbbbbbbbb!X ",
+     "outname": " Outbbbbbbbbbbbbbbbbbbbb🥊X "
+    },
+    "expect": {
+     "teams": [{ "name": "Homebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }, { "name": "Awaybbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!" }],
+     "title": "Gamebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb!",
+     "settings": { "colLabel": "Setbbbbbbbbbbbbbbbbbbbb!", "extraLabel": "OTbbbbbbbbbbbbbbbbbbbbb!" },
+     "totalLabel": "PTSbbbbbbbbbbbbbbbbbbbb!",
+     "labels": [{ "name": "Ball\nbbbbbbbbbbbbbbbbbb!" }, { "name": "Kbbbbbbbbbbbbbbbbbbbbbb!" }, { "name": "Outbbbbbbbbbbbbbbbbbbbb🥊" }]
+    }
+   }
+  ]
+ },
+ {
+  "name": "setmany-keeps-warning-and-short-fields",
+  "steps": [
+   {
+    "cmd": "setmany", "warn": true,
+    "args": {
+     "collabel": "1234567890123456789012345",
+     "outname": "OUT"
+    },
+    "expect": {
+     "settings": { "colLabel": "123456789012345678901234" },
+     "labels": [{}, {}, { "name": "OUT" }]
+    }
+   }
+  ]
+ },
+ {
+  "name": "auto-typed-numeric-arguments",
+  "steps": [
+   { "cmd": "innings", "value": 3, "columns": 3, "warn": false },
+   { "cmd": "t1name", "value": 3, "warn": false, "expect": { "teams": [{ "name": "3" }] } },
+   {
+    "cmd": "setmany", "warn": false,
+    "args": {
+     "title": 0,
+     "t2name": 42
+    },
+    "expect": {
+     "title": "0",
+     "teams": [{}, { "name": "42" }]
+    }
+   }
+  ]
+ },
+ {
   "name": "invalid-input",
   "steps": [
    {

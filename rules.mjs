@@ -273,6 +273,22 @@ function applyPreset(state, which) {
 
 const REJECT = { ok: false, warn: true };
 
+// Iterate by Unicode code point, matching SetText in command.cs.
+function setText(state, key, value) {
+  const limit = key === 'ls.title' ? 80 : (key === 'ls.t1name' || key === 'ls.t2name') ? 64 : 24;
+  let count = 0, end = 0;
+  for (const character of value) {
+    if (count === limit) {
+      state[key] = value.slice(0, end);
+      return { ok: true, warn: true, message: `${key.slice(3)} shortened to ${limit} characters.` };
+    }
+    end += character.length;
+    count++;
+  }
+  state[key] = value;
+  return { ok: true, warn: false };
+}
+
 // Like Command.Execute, split on the first literal space, keeping multi-word values.
 function firstWord(text) {
   const at = text.indexOf(' ');
@@ -349,7 +365,7 @@ function run(state, token, value, args, d) {
     if (!value) return REJECT;
     const lower = value.toLowerCase();
     if (lower === 'on' || lower === 'off') { state[`ls.${token}.on`] = lower === 'on' ? '1' : '0'; return { ok: true, warn: false }; }
-    if (/^name\p{White_Space}/iu.test(value)) { state[`ls.${token}.name`] = trim(value.slice(5)); return { ok: true, warn: false }; }
+    if (/^name\p{White_Space}/iu.test(value)) return setText(state, `ls.${token}.name`, trim(value.slice(5)));
     const n = parseIntStrict(value);
     if (n === null) return REJECT;
     state[`ls.${token}.value`] = String(clamp(n, 0, CELL_MAX));
@@ -380,8 +396,9 @@ function run(state, token, value, args, d) {
         if (d.cell(1, d.live) === null) setCell(state, 1, d.live, 0);
         state['ls.live'] = String(d.live + 1);
       });
-    case 't1name': state['ls.t1name'] = value; return { ok: true, warn: false };
-    case 't2name': state['ls.t2name'] = value; return { ok: true, warn: false };
+    case 't1name': case 't2name': case 'title':
+    case 'collabel': case 'extralabel': case 'totallabel':
+      return setText(state, `ls.${token}`, value);
     case 'innings': {
       const n = parseIntStrict(value);
       if (n === null) return REJECT;
@@ -418,10 +435,6 @@ function run(state, token, value, args, d) {
       state['ls.extra'] = lower;
       return { ok: true, warn: false };
     }
-    case 'title': state['ls.title'] = value; return { ok: true, warn: false };
-    case 'collabel': state['ls.collabel'] = value; return { ok: true, warn: false };
-    case 'extralabel': state['ls.extralabel'] = value; return { ok: true, warn: false };
-    case 'totallabel': state['ls.totallabel'] = value; return { ok: true, warn: false };
     case 'preset': {
       const which = value.toLowerCase();
       if (which !== 'sfl' && which !== 'baseball') return REJECT;
@@ -436,10 +449,15 @@ function run(state, token, value, args, d) {
     case 'show': state['ls.hidden'] = '0'; return { ok: true, warn: false };
     case 'setmany': {
       let any = false;
+      const warnings = [];
       const text = { t1name: 'ls.t1name', t2name: 'ls.t2name', title: 'ls.title', collabel: 'ls.collabel', extralabel: 'ls.extralabel', totallabel: 'ls.totallabel', ballname: 'ls.ball.name', strikename: 'ls.strike.name', outname: 'ls.out.name' };
       for (const [arg, key] of Object.entries(text)) {
-        if (args[arg] !== undefined && args[arg] !== null) { state[key] = trim(args[arg]); any = true; }
+        if (args[arg] === undefined || args[arg] === null) continue;
+        const result = setText(state, key, trim(args[arg]));
+        if (result.warn) warnings.push(result.message);
+        any = true;
       }
+      if (warnings.length) return { ok: true, warn: true, message: warnings.join(' ') };
       return any ? { ok: true, warn: false } : REJECT;
     }
     default:

@@ -175,8 +175,10 @@ public class CPHInline
                 KeepUndo(snap);
                 return true;
             }
-            case "t1name": Set("ls.t1name", value); return true;
-            case "t2name": Set("ls.t2name", value); return true;
+            case "t1name": case "t2name": case "title":
+            case "collabel": case "extralabel": case "totallabel":
+                SetText("ls." + token, value, ref warning);
+                return true;
             case "innings":
             {
                 int n;
@@ -204,10 +206,6 @@ public class CPHInline
                 Set("ls.extra", v);
                 return true;
             }
-            case "title": Set("ls.title", value); return true;
-            case "collabel": Set("ls.collabel", value); return true;
-            case "extralabel": Set("ls.extralabel", value); return true;
-            case "totallabel": Set("ls.totallabel", value); return true;
             case "preset":
             {
                 string which = value.ToLowerInvariant();
@@ -311,7 +309,8 @@ public class CPHInline
         string lower = value.ToLowerInvariant();
         int n;
         if (lower == "on" || lower == "off") Set("ls." + key + ".on", lower == "on" ? "1" : "0");
-        else if (lower.Length > 5 && lower.StartsWith("name", StringComparison.Ordinal) && char.IsWhiteSpace(lower[4])) Set("ls." + key + ".name", value.Substring(5).Trim());
+        else if (lower.Length > 5 && lower.StartsWith("name", StringComparison.Ordinal) && char.IsWhiteSpace(lower[4]))
+            SetText("ls." + key + ".name", value.Substring(5).Trim(), ref warning);
         else if (TryInt(value, out n)) Set("ls." + key + ".value", Num(Clamp(n, 0, CellMax)));
         else { warning = "expected a number, on, off, or name <text>"; return false; }
         return true;
@@ -357,6 +356,22 @@ public class CPHInline
         return true;
     }
 
+    // Count Unicode code points like the JS iterator. Never cut a surrogate pair in half.
+    void SetText(string key, string value, ref string warning)
+    {
+        int limit = key == "ls.title" ? 80 : (key == "ls.t1name" || key == "ls.t2name") ? 64 : 24;
+        int end = 0;
+        for (int count = 0; count < limit && end < value.Length; count++)
+            end += char.IsSurrogatePair(value, end) ? 2 : 1;
+        if (end < value.Length)
+        {
+            value = value.Substring(0, end);
+            if (warning != null) warning += " ";
+            warning += key.Substring(3) + " shortened to " + limit + " characters.";
+        }
+        Set(key, value);
+    }
+
     // One Set click in the panel: every present field in ONE DoAction, because two
     // DoActions to one action within a few ms bleed their arguments together.
     bool SetMany(ref string warning)
@@ -370,7 +385,7 @@ public class CPHInline
         for (int i = 0; i < fields.GetLength(0); i++)
         {
             string v = Arg(fields[i, 0], null);
-            if (v != null) { Set(fields[i, 1], v.Trim()); any = true; }
+            if (v != null) { SetText(fields[i, 1], v.Trim(), ref warning); any = true; }
         }
         if (!any) warning = "setmany got no fields";
         return any;

@@ -8,7 +8,7 @@
 //   FAILSET / FAILRUN         makes a write / RunAction throw
 //   NORUN                     makes RunAction return false without starting Push
 //   PUSH                      runs Linescore Push
-//   RUN   name:value ...       runs Linescore Command with those args
+//   RUN   name:value[:i64] ... runs Linescore Command with string or Int64 args
 // After PUSH and RUN: P  <Execute result>  <warn count>  <board>  <hidden state>  [broadcast ...]
 // The last fields contain ONLY messages from the action under test, in order.
 using System;
@@ -78,7 +78,9 @@ public static class Driver
                     for (int i = 1; i < f.Length; i++)
                     {
                         string[] kv = f[i].Split(':');
-                        cph.Args[Unb64(kv[0])] = Unb64(kv[1]);
+                        string value = Unb64(kv[1]);
+                        cph.Args[Unb64(kv[0])] = kv.Length == 3 && kv[2] == "i64"
+                            ? (object)long.Parse(value, System.Globalization.CultureInfo.InvariantCulture) : value;
                     }
                     Execute(cph, true);
                     break;
