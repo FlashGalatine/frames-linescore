@@ -6,7 +6,7 @@ A green stadium board on one browser source, 1200×260: a title, an inning heade
 http://127.0.0.1:7474/frames-themes/ballpark/panels/board-1200x260.html
 ```
 
-It fits up to 12 columns. Team names shrink from 28px to 14px to fit, then end in an ellipsis. It paints nothing until its first state arrives, so with Streamer.bot off the source is simply empty.
+It fits up to 12 columns. The grid sets the width, so a long title or count name ends in an ellipsis and the count values stay visible. Team names shrink from 28px to 14px and headings from 18px to 12px before using an ellipsis. The board stays empty until its first state arrives.
 
 ## Skins
 
