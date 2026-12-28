@@ -4,6 +4,15 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-28
+
+**Existing installations** — This release updates the guides, control panel screenshot and browser checks. Installations already on 0.1.34 need no runtime changes.
+
+### Changed
+
+- The setup guide covers Save and Compile, numeric and text limits, preset and reset behavior, confirmation rules, and running the mock alongside Streamer.bot from PowerShell.
+- The theming guide shows how to display SVGs served as binary data and load local WOFF2 fonts. Browser checks exercise the documented quick start and SVG example.
+
 ## [0.1.34] - 2026-12-28
 
 **Existing installations** — Copy the updated `frames-themes` folder and refresh the Ballpark browser source in OBS. The actions and control dock stay the same.
