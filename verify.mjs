@@ -193,7 +193,11 @@ async function verifyActions(socket) {
   const refusedEdit = await batch([edit('refused', 't1win')], 1);
   const [rejection] = refusedEdit.events;
   check('refusal gives its own reason and no update',
-    rejection.type === 'linescore:ack' && rejection.rid === 'refused' && rejection.ok === false && !!rejection.message);
+    rejection.type === 'linescore:ack' && rejection.rid === 'refused' && rejection.ok === false && /fixed points/.test(rejection.message));
+  const limited = await batch([edit('limited', 'setmany', { title: 'A'.repeat(81), ballname: 'B'.repeat(25) })], 2);
+  check('batch receipt identifies the shortened fields',
+    limited.events[0].title.length === 80 && limited.events[1].ok === true &&
+    limited.events[1].rid === 'limited' && /title.*80.*ball.*24/.test(limited.events[1].message));
   const cooldown = await batch([edit('ignored', 't1+', { __source: 'CommandCooldown' })], 1);
   check('cooldown cannot score', cooldown.events[0].ok === false && cooldown.events[0].rid === 'ignored');
   await fetch(BASE + '/mock/push-failure?on=1');

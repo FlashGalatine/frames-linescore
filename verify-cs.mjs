@@ -163,20 +163,33 @@ single('a push failure logs once and returns false', ['FAILBROADCAST', 'PUSH'],
   (p, out) => !out.ok && out.warns === 1 && out.messages.length === 1);
 
 // A failed delivery after Apply must never make a client repeat a saved edit.
-for (const fault of ['NORUN', 'FAILRUN', 'FAILSET']) {
+for (const fault of ['NORUN', 'FAILRUN', 'FAILSET', 'FAILBROADCAST']) {
   const saved = fault !== 'FAILSET';
   cases.push({
     name: 'Command reports ' + fault + ' separately from a refusal',
     lines: [fault, run({ command: 't1+', rid: 'test' })],
     verify([out]) {
-      const [error, ack] = out.messages;
-      if (out.ok || !out.warns || out.messages.length !== 2 || error?.type !== 'linescore:error' ||
-          !error.message || ack?.type !== 'linescore:ack' || ack.rid !== 'test' || ack.ok !== saved ||
-          ack.message !== error.message || (saved && !/saved/i.test(ack.message)) ||
+      // A nested Push can report its own error before Command sees the false return.
+      const errors = out.messages.slice(0, -1);
+      const ack = out.messages.at(-1);
+      if (out.ok || !out.warns || !errors.length || errors.some(m => m.type !== 'linescore:error' || !m.message) ||
+          ack?.type !== 'linescore:ack' || ack.rid !== 'test' || ack.ok !== saved ||
+          ack.message !== errors.at(-1).message || (saved && !/saved/i.test(ack.message)) ||
           out.payload.teams[0].total !== Number(saved)) return JSON.stringify(out.messages);
     },
   });
 }
+
+cases.push({
+  name: 'batch acknowledgement names each shortened field',
+  lines: [run({ command: 'setmany', rid: 'limit', title: 'A'.repeat(81), ballname: 'B'.repeat(25) })],
+  verify([out]) {
+    const wrong = commandEffects(out, 'limit');
+    if (wrong) return wrong;
+    const ack = out.messages.find(m => m.type === 'linescore:ack');
+    if (!out.ok || !out.warns || !/title.*80.*ball.*24/.test(ack.message)) return JSON.stringify(ack);
+  },
+});
 
 const input = cases.flatMap(({ lines }) => ['RESET', ...lines]).join('\n') + '\n';
 const driver = spawnSync(exe, [], { input, encoding: 'utf8', maxBuffer: 1 << 26, timeout: 60000 });
