@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { browserMock } from './tools/browser-mock.mjs';
 import { TOKENS } from './rules.mjs';
+import { verifyPanelAcks } from './test/panel-acks.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const { base: BASE, ws: WS_PORT, start: startMock, newPage } = browserMock(7476, 8082);
@@ -226,18 +227,19 @@ async function verifyPanel(browser) {
   check('and catches up when focus leaves', await input(cellA) === '30', await input(cellA));
   await mockCmd('t1', '1 10');
 
-  // A rejected value doesn't stay on screen: the mock, like the C#, broadcasts nothing for it
+  // Invalid input stays local. Wait past the queue gap before checking the log.
   mark = (await log()).length;
   await page.fill(cellA, '1.5');
   await page.locator('#t1name').focus();
-  await sleep(150);
-  check('a rejected cell is sent', (await log()).slice(mark).some((c) => c.command === 't1' && c.value === '1 1.5'), JSON.stringify((await log()).slice(mark)));
-  await sleep(450);
-  check('and goes back to the last state when the command times out', await input(cellA) === '10', await input(cellA));
+  await sleep(200);
+  check('a fractional score reverts without a command', await input(cellA) === '10' && (await log()).length === mark);
+  mark = (await log()).length;
   await page.fill('[data-worth="0"]', '1.5');
   await page.locator('#t1name').focus();
-  await sleep(600);
-  check('so does a rejected points box', await input('[data-worth="0"]') === '10', await input('[data-worth="0"]'));
+  await sleep(200);
+  check('a fractional points value reverts without a command', await input('[data-worth="0"]') === '10' && (await log()).length === mark);
+  // Ensure the next edit starts with the same settings even when the preceding checks fail.
+  await mockCmd('worth', '10 10 20 x5');
 
   // A value on its way doesn't flash back to the old one while it travels
   const flashes = await page.evaluate(async (sel) => {
@@ -277,7 +279,7 @@ async function verifyPanel(browser) {
   await page.evaluate(() => document.getElementById('t2name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })));
   await sleep(200);
   check('Enter that commits an IME character sends nothing', (await log()).length === mark, JSON.stringify((await log()).slice(mark)));
-  await page.locator('#t1name').fill('Half typed');
+  await page.locator('#t1name').fill('Team North');
 
   // Batched set
   await page.locator('#t2name').fill('West');
@@ -285,7 +287,7 @@ async function verifyPanel(browser) {
   await page.locator('[data-set]').first().click();
   await sleep(250);
   l = (await log()).slice(before);
-  check('two dirty names send one setmany', l.length === 1 && l[0].command === 'setmany' && l[0].t1name === 'Half typed' && l[0].t2name === 'West', JSON.stringify(l));
+  check('two dirty names send one setmany', l.length === 1 && l[0].command === 'setmany' && l[0].t1name === 'Team North' && l[0].t2name === 'West', JSON.stringify(l));
   check('the names land', (await state()).teams[1].name === 'West');
 
   // Two-step clear
@@ -370,8 +372,96 @@ async function verifyPanel(browser) {
   check('and it lands on the next Set', (await state()).teams[0].name === 'Typed in the outage');
 
   await page.screenshot({ path: resolve(__dirname, 'control-render.png'), fullPage: true });
+  await verifyInputControls(page);
   check('no console errors', errors.length === 0, errors.join(' | '));
   await page.close();
+}
+
+async function verifyInputControls(page) {
+  console.log('\n[panel inputs]');
+  await mockCmd('preset', 'sfl');
+  await mockCmd('t1win');
+  await mockCmd('t2win');
+  await page.focus('#undo');
+  let mark = (await log()).length;
+  // Repeating down without up gives Chromium real repeat keydowns.
+  for (let n = 0; n < 3; n++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await sleep(500);
+  const afterUndo = await state();
+  check('held Enter on Undo takes back exactly one win', (await log()).length === mark + 1 &&
+    afterUndo.teams[0].total === 10 && afterUndo.teams[1].total === 0);
+
+  await mockCmd('preset', 'sfl');
+  await mockCmd('t1', '1 12');
+  const score = page.locator('input[data-team="1"][data-col="0"]');
+  mark = (await log()).length;
+  await score.selectText();
+  await page.keyboard.type('-');
+  await score.blur();
+  await sleep(200);
+  check('a lone minus cannot clear a score', (await log()).length === mark &&
+    await score.inputValue() === '12' && (await state()).teams[0].scores[0] === 12);
+  await mockCmd('t1', '1 12');
+  mark = (await log()).length;
+  await score.selectText();
+  await page.keyboard.press('Backspace');
+  await score.blur();
+  await sleep(200);
+  const clears = (await log()).slice(mark);
+  check('an intentional deletion clears the score once', clears.length === 1 &&
+    clears[0].command === 't1' && clears[0].value === '1 -' && (await state()).teams[0].scores[0] === null);
+
+  await mockCmd('preset', 'baseball');
+  await page.click('#mode-fixed');
+  await sleep(250);
+  const fixed = (await log()).at(-1);
+  check('Fixed points uses the baseball list after SFL', fixed.command === 'worth' &&
+    fixed.value === '5 5 5 5 5 5 5 5 5 x5', fixed.value);
+
+  await mockCmd('preset', 'baseball');
+  mark = (await log()).length;
+  // Keep all three clicks in one browser task so no server reply can intervene.
+  await page.evaluate(() => {
+    for (const [id, detail] of [['innings-down', 1], ['innings-down', 2], ['innings-up', 1]])
+      document.getElementById(id).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+  });
+  await sleep(600);
+  const counts = (await log()).slice(mark).map(c => [c.command, c.value]);
+  check('rapid inning clicks apply in order', same(counts, [['innings', '8'], ['innings', '7'], ['innings', '8']]), JSON.stringify(counts));
+
+  await mockCmd('innings', '2');
+  const next = page.locator('#next');
+  check('an earlier inning offers Next inning', await next.textContent() === 'Next inning');
+  await next.click();
+  await sleep(200);
+  check('the last free inning offers End match', await next.textContent() === 'End match');
+  await mockCmd('t1+');
+  await next.click();
+  await sleep(200);
+  check('End match closes the final inning and stops offering Next', (await state()).over && await next.isHidden());
+
+  await mockCmd('reset');
+  await mockCmd('out', '2');
+  const out = page.locator('[data-label-value="out"]');
+  mark = (await log()).length;
+  await out.fill('100');
+  await out.blur();
+  await sleep(200);
+  check('out-of-range counts revert without a command', (await log()).length === mark && await out.inputValue() === '2');
+  await mockCmd('out', '2');
+  mark = (await log()).length;
+  await page.focus('#new-match');
+  await page.keyboard.down('Enter');
+  await sleep(ARM_PAUSE);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await sleep(200);
+  check('Out at 2 alone arms New match and held Enter cannot confirm', (await log()).length === mark &&
+    /again/i.test(await page.textContent('#new-match')) && (await state()).labels[2].value === 2);
+  await page.click('#new-match');
+  await sleep(200);
+  check('a separate confirmation clears the counts', (await log()).length === mark + 1 && (await state()).labels[2].value === 0);
 }
 
 // Exercise the panel's own parser before launching Chromium. As in verify.mjs,
@@ -543,6 +633,7 @@ async function main() {
     await verifyPanelPort();
     stopMock = await startMock();
     browser = await launch();
+    await verifyPanelAcks(browser, CONTROL, check, newPage);
     await verifyPanel(browser);
     await stopMock(); // the theme checks start from a fresh install
     stopMock = await startMock();

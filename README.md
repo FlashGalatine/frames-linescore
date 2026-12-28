@@ -129,13 +129,17 @@ When upgrading, check the highlighted inning on a saved free-entry board. Older 
 Open **`http://127.0.0.1:7474/frames-shared/control.html`** in a browser tab, or in OBS add it as a **Custom Browser Dock**. It has team names, an editable grid, winner buttons, Undo, the format, the labels and New match. It drives the same `Linescore Command` over Streamer.bot's WebSocket and reflects live state, so it never fights chat or a Stream Deck.
 
 - **It works on the streaming PC only.** Moderators and TOs elsewhere use chat.
-- Edited but unsaved fields survive live updates. **Any Set click, or Enter in a text field, applies every edited field at once.**
-- A double-click on any button counts once. Clicks on different buttons queue up and land in order.
-- New match, and a preset when scores exist, take a second, separate click. Undo restores the scores and counts. After a preset it also restores the previous title, labels, points, innings and visibility.
-- The buttons are disabled while the connection is down, and nothing clicked then is replayed when it comes back. Text you typed stays until you can Set it.
-- A half-typed cell stays half-typed when a result arrives from chat, even one that adds a column. A box catches up with live state when you leave it, and a value Streamer.bot rejects goes back to the current one.
+- An amber edge marks unsaved text. **Set** or Enter in a text field submits all edited fields together. Returning a field to its current value lets it follow the board again.
+- The panel waits for the matching acknowledgement. A refusal keeps the draft and shows the reason. Changes you type while waiting survive confirmation of the earlier edit.
+- If the connection drops or a command times out, check the board before retrying. Queued commands are cancelled and never replayed automatically. If Push fails after a saved change, refresh the board without repeating the command.
+- A double-click counts once except on the innings stepper. A held Enter cannot repeatedly undo or confirm a reset. Unfinished or out-of-range numbers revert locally. Delete the entire score and leave the box to clear a cell.
+- **New match** requires a second click when scores or counts exist. Presets require confirmation when scores exist. **End match** closes the final free-entry inning and can open an extra on a tie.
 - While both names are still the defaults, the panel says that some themes stay hidden until real team names are set. Ballpark shows them; a theme like NFC's doesn't, so Show board can look like it did nothing.
 - If the push action fails, its error appears in the status line until the next good update.
+
+**Updating a dock.** Copy `frames-shared` to the served location and reload the dock. If the dock points to a local copy, update that file too. The panel expects the paired 0.1.27 or later actions. A warning about the Default queue means both actions should be assigned to the same blocking Frames queue. If no state arrives within three seconds, check that Linescore Push exists and compiles.
+
+**Older installations.** Append `?legacy=1` to the control URL (or `&legacy=1` after another parameter). Legacy mode uses board updates and a short timeout. It cannot reliably identify which operator caused an update or explain refusals. Remove this option after installing the paired actions. The panel never switches modes on its own.
 
 ## Make it yours
 
