@@ -45,7 +45,7 @@ public class CPHInline
                 if (i > 0) sb.Append(',');
                 sb.Append("{\"label\":").Append(JsonStr(ColumnLabel(d, i)));
                 sb.Append(",\"worth\":").Append(d.Fixed ? Num(ColumnWorth(d, i)) : "null");
-                sb.Append(",\"state\":").Append(i == d.Live ? "\"live\"" : d.Recorded(i) ? "\"done\"" : "\"open\"");
+                sb.Append(",\"state\":").Append(i == d.Live ? "\"live\"" : d.Done(i) ? "\"done\"" : "\"open\"");
                 sb.Append(",\"extra\":").Append(i >= d.Innings ? "true" : "false").Append('}');
             }
             sb.Append(']');
@@ -172,8 +172,9 @@ public class CPHInline
         public bool TiedAtCap;
 
         public int? Cell(int team, int i) { int?[] c = Cells[team]; return i < c.Length ? c[i] : (int?)null; }
-        public bool Recorded(int i) { return Cell(0, i).HasValue && Cell(1, i).HasValue; }
-        public bool AllRecorded(int n) { for (int i = 0; i < n; i++) if (!Recorded(i)) return false; return true; }
+        // In free entry only Next closes a column, even if both scores are present.
+        public int Advanced;
+        public bool Done(int i) { return Fixed ? Cell(0, i).HasValue && Cell(1, i).HasValue : i < Advanced; }
     }
 
     // Everything a theme or a command needs to know, worked out from the stored state.
@@ -195,22 +196,15 @@ public class CPHInline
         for (int i = 0; i < MaxColumns; i++)
             if (d.Cell(0, i).HasValue || d.Cell(1, i).HasValue) highest = i;
         d.Shown = Math.Max(d.Innings, highest + 1);
-        while (d.AllRecorded(d.Shown) && d.Totals[0] == d.Totals[1] && d.ExtraOn && d.Shown < MaxColumns) d.Shown++;
+        if (!d.Fixed && TryInt(Var("ls.live", "0"), out n) && n >= 0 && n <= MaxColumns)
+            d.Advanced = Math.Min(n, d.Shown);
 
-        d.Over = d.AllRecorded(d.Shown);
+        int firstOpen = 0;
+        while (firstOpen < d.Shown && d.Done(firstOpen)) firstOpen++;
+        if (firstOpen == d.Shown && d.Totals[0] == d.Totals[1] && d.ExtraOn && d.Shown < MaxColumns) d.Shown++;
+        d.Over = firstOpen == d.Shown;
+        if (!d.Over) d.Live = firstOpen;
         d.Lead = d.Totals[0] > d.Totals[1] ? 0 : d.Totals[1] > d.Totals[0] ? 1 : -1;
-        if (!d.Over)
-        {
-            if (d.Fixed)
-            {
-                for (int i = 0; i < d.Shown; i++)
-                    if (!d.Recorded(i)) { d.Live = i; break; }
-            }
-            else
-            {
-                d.Live = Clamp(TryInt(Var("ls.live", "0"), out n) ? n : 0, 0, d.Shown - 1);
-            }
-        }
         d.TiedAtCap = d.Over && d.Totals[0] == d.Totals[1] && d.ExtraOn && d.Shown == MaxColumns;
         return d;
     }

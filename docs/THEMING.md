@@ -48,7 +48,7 @@ Add the listener before loading panel-core, or you can miss the first event.
 | `hidden` | The operator hid the board. **Every theme must paint nothing while this is true** |
 | `columns[].label` | The column's heading, ready to show |
 | `columns[].worth` | What the inning is worth in fixed mode, `null` in free mode |
-| `columns[].state` | `done` (both teams recorded), `live`, or `open` |
+| `columns[].state` | `live` is the current inning. A column is `done` once Next passes it in free entry or both scores are recorded in fixed mode. Other columns are `open` |
 | `columns[].extra` | True for a column past the regular innings |
 | `teams[].name` | Exactly as typed. Set it with `textContent`, because chat can set it |
 | `teams[].scores[]` | One per column. `null` means not recorded, which isn't the same as `0` |

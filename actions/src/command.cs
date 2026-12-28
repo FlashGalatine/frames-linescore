@@ -74,14 +74,14 @@ public class CPHInline
         {
             if (d.Live < 0) { warning = "there's no live inning"; return false; }
             int t = token[1] == '1' ? 0 : 1;
-            int next = Clamp(d.Cell(t, d.Live).GetValueOrDefault() + (token[2] == '+' ? 1 : -1), 0, CellMax);
-            string snap = Snapshot();
-            SetCell(t, d.Live, next);
-            KeepUndo(snap);
+            int? current = d.Cell(t, d.Live);
+            if (token[2] == '-' && !current.HasValue) { warning = "nothing to take away"; return false; }
+            int next = Clamp(current.GetValueOrDefault() + (token[2] == '+' ? 1 : -1), 0, CellMax);
+            EditCell(d, t, d.Live, next);
             return true;
         }
 
-        if (token == "t1" || token == "t2") return Direct(token[1] == '1' ? 0 : 1, value, ref warning);
+        if (token == "t1" || token == "t2") return Direct(d, token[1] == '1' ? 0 : 1, value, ref warning);
 
         int label = Array.IndexOf(LabelKeys, token);
         if (label >= 0) return Label(LabelKeys[label], value, ref warning);
@@ -110,15 +110,21 @@ public class CPHInline
                 if (!TryInt(value, out n)) { warning = "innings needs a number"; return false; }
                 int innings = Clamp(n, 1, MaxColumns);
                 Set("ls.innings", Num(innings));
+                KeepPosition(d, innings < d.Innings);
                 if (d.Fixed && innings > d.Worth.Length)
                     warning = "innings past the end of the points list take the extra's points (" + d.ExtraWorth + ")";
                 return true;
             }
             case "worth": return Worth(value, ref warning);
             case "free":
-                Set("ls.live", Num(d.Live < 0 ? d.Shown - 1 : d.Live));
+            {
+                if (!d.Fixed) return true;
+                string snap = Snapshot();
+                Set("ls.live", Num(d.Live < 0 ? d.Shown : d.Live));
                 Set("ls.mode", "free");
+                KeepUndo(snap);
                 return true;
+            }
             case "extra":
             {
                 string v = value.ToLowerInvariant();
@@ -134,7 +140,7 @@ public class CPHInline
             {
                 string which = value.ToLowerInvariant();
                 if (which != "sfl" && which != "baseball") { warning = "presets are sfl and baseball"; return false; }
-                string snap = Snapshot();
+                string snap = Snapshot(preset: true);
                 ApplyPreset(which == "sfl");
                 KeepUndo(snap);
                 return true;
@@ -208,7 +214,7 @@ public class CPHInline
     }
 
     // `t1 3 20` sets team 1's inning 3 to 20; `t1 3 -` clears it.
-    bool Direct(int team, string value, ref string warning)
+    bool Direct(Derived d, int team, string value, ref string warning)
     {
         string[] parts = value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
         int n, v = 0;
@@ -217,11 +223,26 @@ public class CPHInline
             warning = "expected an inning from 1 to " + MaxColumns + " and a number or -";
             return false;
         }
-        string snap = Snapshot();
-        if (parts[1] == "-") SetCell(team, n - 1, null);
-        else SetCell(team, n - 1, Clamp(v, 0, CellMax));
-        KeepUndo(snap);
+        EditCell(d, team, n - 1, parts[1] == "-" ? (int?)null : Clamp(v, 0, CellMax));
         return true;
+    }
+
+    void EditCell(Derived d, int team, int i, int? value)
+    {
+        string snap = Snapshot();
+        SetCell(team, i, value);
+        KeepPosition(d, !value.HasValue);
+        KeepUndo(snap);
+    }
+
+    // A shorter grid can reopen an extra inning. Save its position with the
+    // correction. On expansion keep the prior position, even on an old save
+    // whose stored cursor was already beyond the last recorded inning.
+    void KeepPosition(Derived before, bool mayShrink)
+    {
+        if (before.Fixed) return;
+        int position = mayShrink ? Derive().Advanced : before.Advanced;
+        if (Var("ls.live", "0") != Num(position)) Set("ls.live", Num(position));
     }
 
     bool Label(string key, string value, ref string warning)
@@ -242,9 +263,10 @@ public class CPHInline
         if (Refused("undo")) { warning = GuardWarning("undo"); return false; }
         string[] snap = lines[lines.Count - 1].Split('|');
         lines.RemoveAt(lines.Count - 1);
-        Set("ls.t1scores", snap[0]);
-        Set("ls.t2scores", snap[1]);
-        Set("ls.live", snap[2]);
+        // The old three-field lines have neither a tag nor escaping.
+        int start = snap.Length == 3 ? 0 : 1;
+        for (int i = start; i < snap.Length; i++)
+            Set(UndoFields[i - start, 0], start == 0 ? snap[i] : UnescapeUndo(snap[i]));
         Set("ls.undo", string.Join("\n", lines.ToArray()));
         ClearGuard("win"); // the correction comes straight after
         ClearGuard("next");
@@ -329,15 +351,43 @@ public class CPHInline
         foreach (string key in LabelKeys) Set("ls." + key + ".value", "0");
     }
 
-    string Snapshot()
+    // Persist in this order. Legacy snapshots restore the first three fields, score
+    // snapshots the first seven. Only a preset also replaces the format and visibility.
+    const int ScoreFields = 7;
+    static readonly string[,] UndoFields = {
+        { "ls.t1scores", "" }, { "ls.t2scores", "" }, { "ls.live", "0" },
+        { "ls.mode", "free" }, { "ls.ball.value", "0" }, { "ls.strike.value", "0" }, { "ls.out.value", "0" },
+        { "ls.innings", "9" }, { "ls.worth", "" }, { "ls.extraworth", "5" }, { "ls.extra", "on" },
+        { "ls.collabel", "" }, { "ls.extralabel", "" }, { "ls.totallabel", "R" }, { "ls.title", "" }, { "ls.hidden", "0" },
+        { "ls.ball.on", "1" }, { "ls.ball.name", "Ball" }, { "ls.strike.on", "1" }, { "ls.strike.name", "Strike" },
+        { "ls.out.on", "1" }, { "ls.out.name", "Out" },
+    };
+
+    // A title or label can contain either separator, or literal escape sequences.
+    static string EscapeUndo(string s)
     {
-        return Var("ls.t1scores", "") + "|" + Var("ls.t2scores", "") + "|" + Var("ls.live", "0");
+        return s.Replace("%", "%25").Replace("|", "%7C").Replace("\r", "%0D").Replace("\n", "%0A");
+    }
+
+    static string UnescapeUndo(string s)
+    {
+        return s.Replace("%0A", "\n").Replace("%0D", "\r").Replace("%7C", "|").Replace("%25", "%");
+    }
+
+    string Snapshot(bool preset = false)
+    {
+        int count = preset ? UndoFields.GetLength(0) : ScoreFields;
+        var fields = new string[count + 1];
+        fields[0] = preset ? "preset" : "score";
+        for (int i = 0; i < count; i++)
+            fields[i + 1] = EscapeUndo(Var(UndoFields[i, 0], UndoFields[i, 1]));
+        return string.Join("|", fields);
     }
 
     // Remember the state from before a scoring change, if the change altered anything.
     void KeepUndo(string snap)
     {
-        if (Snapshot() == snap) return;
+        if (Snapshot(snap.StartsWith("preset|", StringComparison.Ordinal)) == snap) return;
         List<string> lines = UndoLines();
         lines.Add(snap);
         if (lines.Count > UndoMax) lines.RemoveRange(0, lines.Count - UndoMax);
@@ -347,8 +397,14 @@ public class CPHInline
     List<string> UndoLines()
     {
         var lines = new List<string>();
-        foreach (string l in Var("ls.undo", "").Split('\n'))
-            if (l.Split('|').Length == 3) lines.Add(l);
+        foreach (string line in Var("ls.undo", "").Split('\n'))
+        {
+            string[] fields = line.Split('|');
+            int expected = 3;
+            if (fields[0] == "score") expected = ScoreFields + 1;
+            else if (fields[0] == "preset") expected = UndoFields.GetLength(0) + 1;
+            if (fields.Length == expected) lines.Add(line);
+        }
         return lines;
     }
 

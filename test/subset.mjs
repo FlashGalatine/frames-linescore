@@ -14,6 +14,15 @@ export function parseScenarios(text) {
   return table;
 }
 
+// An explicit empty value overrides rawInput. Omit the argument when the caller did.
+export function commandArgs(step) {
+  const args = { command: step.cmd, ...step.args };
+  if (step.value !== undefined) args.value = step.value;
+  if (step.source !== undefined) args.source = step.source;
+  if (step.now !== undefined) args._now = step.now;
+  return args;
+}
+
 // Deep subset: null when `actual` holds everything in `expected`, else where it differs.
 // Arrays match by index, so an expected array may be shorter than the actual one.
 export function subset(actual, expected, path = '') {

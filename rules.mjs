@@ -29,19 +29,25 @@ function get(state, key, dflt) {
   return v === undefined || v === null ? dflt : v;
 }
 
-// Only whole, plain numbers count, matching int.TryParse with AllowLeadingSign after a
-// trim: "7" yes, "7x", "1.5" and anything past int's range no.
+// .NET Trim and Split treat U+0085 as whitespace and U+FEFF as text, unlike JS trim.
+const trim = (s) => String(s ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+
+// int.TryParse with AllowLeadingSign after trimming. .NET number parsers also
+// tolerate trailing NULs, but no other characters after the digits.
 function parseIntStrict(s) {
-  const t = String(s ?? '').trim();
-  if (!/^[+-]?\d+$/.test(t)) return null;
+  const t = trim(s);
+  if (!/^[+-]?\d+\0*$/.test(t)) return null;
   const n = parseInt(t, 10);
-  return Math.abs(n) > 2147483647 ? null : n;
+  return n < -2147483648 || n > 2147483647 ? null : n;
 }
 
-// ls.lastwin holds a millisecond clock, which is past int's range (long in the C#).
+// long.TryParse with NumberStyles.None: no trim or sign. Keep all 64 bits
+// for guard comparisons, even when a hand-edited timestamp exceeds 2^53.
 function parseMillis(s) {
-  const t = String(s ?? '').trim();
-  return /^\d+$/.test(t) ? Number(t) : null;
+  const digits = /^0*(\d{1,19})\0*$/.exec(String(s ?? ''));
+  if (!digits) return null;
+  const n = BigInt(digits[1]);
+  return n <= 9223372036854775807n ? n : null;
 }
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -61,7 +67,7 @@ function joinScores(cells) {
 }
 
 function parseWorth(csv) {
-  const t = String(csv ?? '').trim();
+  const t = trim(csv);
   if (!t) return [];
   return t.split(',').map((p) => {
     const n = parseIntStrict(p);
@@ -86,23 +92,19 @@ function derive(state) {
   for (let i = 0; i < MAX_COLUMNS; i++) if (cell(0, i) !== null || cell(1, i) !== null) highest = i;
   let shown = Math.max(innings, highest + 1);
 
-  const recorded = (i) => cell(0, i) !== null && cell(1, i) !== null;
-  const allRecorded = (n) => { for (let i = 0; i < n; i++) if (!recorded(i)) return false; return true; };
-  while (allRecorded(shown) && totals[0] === totals[1] && extraOn && shown < MAX_COLUMNS) shown++;
+  // In free entry only Next closes a column, even if both scores are present.
+  const stored = fixed ? null : parseIntStrict(get(state, 'ls.live', '0'));
+  const advanced = stored !== null && stored >= 0 && stored <= MAX_COLUMNS ? Math.min(stored, shown) : 0;
+  const done = (i) => fixed ? cell(0, i) !== null && cell(1, i) !== null : i < advanced;
+  let firstOpen = 0;
+  while (firstOpen < shown && done(firstOpen)) firstOpen++;
+  if (firstOpen === shown && totals[0] === totals[1] && extraOn && shown < MAX_COLUMNS) shown++;
 
-  const over = allRecorded(shown);
+  const over = firstOpen === shown;
+  const live = over ? null : firstOpen;
   const lead = totals[0] > totals[1] ? 0 : totals[1] > totals[0] ? 1 : null;
-  let live = null;
-  if (!over) {
-    if (fixed) {
-      for (let i = 0; i < shown; i++) if (!recorded(i)) { live = i; break; }
-    } else {
-      const stored = parseIntStrict(get(state, 'ls.live', '0'));
-      live = clamp(stored === null ? 0 : stored, 0, shown - 1);
-    }
-  }
   const tiedAtCap = over && totals[0] === totals[1] && extraOn && shown === MAX_COLUMNS;
-  return { innings, fixed, worth, extraWorth, extraOn, cells, cell, totals, shown, over, lead, live, recorded, tiedAtCap };
+  return { innings, fixed, worth, extraWorth, extraOn, cells, cell, totals, shown, advanced, over, lead, live, done, tiedAtCap };
 }
 
 function columnWorth(d, i) {
@@ -128,7 +130,7 @@ export function buildPayload(state) {
     columns.push({
       label: columnLabel(state, d, i),
       worth: columnWorth(d, i),
-      state: i === d.live ? 'live' : d.recorded(i) ? 'done' : 'open',
+      state: i === d.live ? 'live' : d.done(i) ? 'done' : 'open',
       extra: i >= d.innings,
     });
   }
@@ -171,10 +173,36 @@ export function buildPayload(state) {
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
-const snapshot = (state) => [get(state, 'ls.t1scores', ''), get(state, 'ls.t2scores', ''), get(state, 'ls.live', '0')].join('|');
+// Same persisted field order and defaults as UndoFields in command.cs.
+const SCORE_FIELDS = 7;
+const UNDO_FIELDS = [
+  ['ls.t1scores', ''], ['ls.t2scores', ''], ['ls.live', '0'],
+  ['ls.mode', 'free'], ['ls.ball.value', '0'], ['ls.strike.value', '0'], ['ls.out.value', '0'],
+  ['ls.innings', '9'], ['ls.worth', ''], ['ls.extraworth', '5'], ['ls.extra', 'on'],
+  ['ls.collabel', ''], ['ls.extralabel', ''], ['ls.totallabel', 'R'], ['ls.title', ''], ['ls.hidden', '0'],
+  ['ls.ball.on', '1'], ['ls.ball.name', 'Ball'], ['ls.strike.on', '1'], ['ls.strike.name', 'Strike'],
+  ['ls.out.on', '1'], ['ls.out.name', 'Out'],
+];
+
+const escapeUndo = (s) => String(s).replaceAll('%', '%25').replaceAll('|', '%7C').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const unescapeUndo = (s) => s.replaceAll('%0A', '\n').replaceAll('%0D', '\r').replaceAll('%7C', '|').replaceAll('%25', '%');
+
+function snapshot(state, preset) {
+  const fields = preset ? UNDO_FIELDS : UNDO_FIELDS.slice(0, SCORE_FIELDS);
+  return [preset ? 'preset' : 'score', ...fields.map(([key, dflt]) => escapeUndo(get(state, key, dflt)))].join('|');
+}
+
+function undoLines(state) {
+  return String(get(state, 'ls.undo', '')).split('\n').filter((line) => {
+    const fields = line.split('|');
+    if (fields[0] === 'score') return fields.length === SCORE_FIELDS + 1;
+    if (fields[0] === 'preset') return fields.length === UNDO_FIELDS.length + 1;
+    return fields.length === 3;
+  });
+}
 
 function pushUndo(state, snap) {
-  const lines = String(get(state, 'ls.undo', '')).split('\n').filter((l) => l.split('|').length === 3);
+  const lines = undoLines(state);
   lines.push(snap);
   state['ls.undo'] = lines.slice(-UNDO_MAX).join('\n');
 }
@@ -194,7 +222,7 @@ function clearScores(state) {
   for (const key of ['win', 'undo', 'next']) clearGuard(state, key);
 }
 
-const nowOf = (args) => (args._now !== undefined ? Number(args._now) : Date.now());
+const nowOf = (args) => parseMillis(args._now) ?? BigInt(Date.now());
 
 // Two people typing the same thing, or a panel click on top of a chat command, must not
 // count twice: stream delay plus typing puts them seconds apart. Only panel-after-panel is
@@ -243,9 +271,24 @@ function applyPreset(state, which) {
 
 const REJECT = { ok: false, warn: true };
 
-export function applyCommand(state, tokenIn, valueIn = '', args = {}) {
-  const token = String(tokenIn ?? '').trim().toLowerCase();
-  const value = String(valueIn ?? '').trim();
+// Like Command.Execute, split on the first literal space, keeping multi-word values.
+function firstWord(text) {
+  const at = text.indexOf(' ');
+  return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 1)];
+}
+
+function parseCommand(command, value, { rawInput, input0 }) {
+  const [word, rest] = firstWord(trim(command).replace(/^[^\p{L}\p{Nd}]+/u, ''));
+  const token = word.toLowerCase();
+  if (!TOKENS.includes(token)) {
+    const dispatch = trim(input0).toLowerCase();
+    if (TOKENS.includes(dispatch)) return [dispatch, trim(firstWord(trim(rawInput))[1])];
+  }
+  return [token, trim(value ?? rawInput ?? rest)];
+}
+
+export function applyCommand(state, command, valueIn, args = {}) {
+  const [token, value] = parseCommand(command, valueIn, args);
   const before = derive(state);
   const result = run(state, token, value, args, before);
   if (result.ok && !before.tiedAtCap && derive(state).tiedAtCap) return { ok: true, warn: true };
@@ -254,11 +297,25 @@ export function applyCommand(state, tokenIn, valueIn = '', args = {}) {
 
 function run(state, token, value, args, d) {
   const scoring = (fn) => {
-    const snap = snapshot(state);
+    const preset = token === 'preset';
+    const snap = snapshot(state, preset);
     fn();
-    if (snapshot(state) !== snap) pushUndo(state, snap);
+    if (snapshot(state, preset) !== snap) pushUndo(state, snap);
     return { ok: true, warn: false };
   };
+
+  // A shorter grid can reopen an extra inning. Save its position with the
+  // correction. On expansion keep the prior position, even on an old save
+  // whose stored cursor was already beyond the last recorded inning.
+  const keepPosition = (mayShrink) => {
+    if (d.fixed) return;
+    const position = mayShrink ? derive(state).advanced : d.advanced;
+    if (get(state, 'ls.live', '0') !== String(position)) state['ls.live'] = String(position);
+  };
+  const editCell = (team, i, v) => scoring(() => {
+    setCell(state, team, i, v);
+    keepPosition(v === null);
+  });
 
   const win = /^t([12])win$/.exec(token);
   if (win) {
@@ -276,13 +333,14 @@ function run(state, token, value, args, d) {
   if (step) {
     if (d.live === null) return REJECT;
     const t = Number(step[1]) - 1;
-    const cur = d.cell(t, d.live) || 0;
-    return scoring(() => setCell(state, t, d.live, clamp(cur + (step[2] === '+' ? 1 : -1), 0, CELL_MAX)));
+    const cur = d.cell(t, d.live);
+    if (step[2] === '-' && cur === null) return { ...REJECT, message: 'nothing to take away' };
+    return editCell(t, d.live, clamp((cur ?? 0) + (step[2] === '+' ? 1 : -1), 0, CELL_MAX));
   }
 
   const direct = /^t([12])$/.exec(token);
   if (direct) {
-    const parts = value.split(/\s+/);
+    const parts = value.split(/\p{White_Space}+/u);
     if (parts.length !== 2) return REJECT;
     const n = parseIntStrict(parts[0]);
     if (n === null || n < 1 || n > MAX_COLUMNS) return REJECT;
@@ -292,15 +350,14 @@ function run(state, token, value, args, d) {
       if (v === null) return REJECT;
       v = clamp(v, 0, CELL_MAX);
     }
-    return scoring(() => setCell(state, Number(direct[1]) - 1, n - 1, v));
+    return editCell(Number(direct[1]) - 1, n - 1, v);
   }
 
   if (LABEL_KEYS.includes(token)) {
     if (!value) return REJECT;
     const lower = value.toLowerCase();
     if (lower === 'on' || lower === 'off') { state[`ls.${token}.on`] = lower === 'on' ? '1' : '0'; return { ok: true, warn: false }; }
-    const named = /^name\s+(.+)$/i.exec(value);
-    if (named) { state[`ls.${token}.name`] = named[1].trim(); return { ok: true, warn: false }; }
+    if (/^name\p{White_Space}/iu.test(value)) { state[`ls.${token}.name`] = trim(value.slice(5)); return { ok: true, warn: false }; }
     const n = parseIntStrict(value);
     if (n === null) return REJECT;
     state[`ls.${token}.value`] = String(clamp(n, 0, CELL_MAX));
@@ -309,12 +366,14 @@ function run(state, token, value, args, d) {
 
   switch (token) {
     case 'undo': {
-      const lines = String(get(state, 'ls.undo', '')).split('\n').filter((l) => l.split('|').length === 3);
+      const lines = undoLines(state);
       if (!lines.length || refused(state, 'undo', args)) return REJECT;
-      const [t1, t2, live] = lines.pop().split('|');
-      state['ls.t1scores'] = t1;
-      state['ls.t2scores'] = t2;
-      state['ls.live'] = live;
+      const snap = lines.pop().split('|');
+      // The old three-field lines have neither a tag nor escaping.
+      const start = snap.length === 3 ? 0 : 1;
+      for (let i = start; i < snap.length; i++) {
+        state[UNDO_FIELDS[i - start][0]] = start === 0 ? snap[i] : unescapeUndo(snap[i]);
+      }
       state['ls.undo'] = lines.join('\n');
       clearGuard(state, 'win'); // the correction comes straight after
       clearGuard(state, 'next');
@@ -336,10 +395,11 @@ function run(state, token, value, args, d) {
       if (n === null) return REJECT;
       const innings = clamp(n, 1, MAX_COLUMNS);
       state['ls.innings'] = String(innings);
+      keepPosition(innings < d.innings);
       return { ok: true, warn: d.fixed && innings > d.worth.length };
     }
     case 'worth': {
-      const parts = value ? value.split(/\s+/) : [];
+      const parts = value ? value.split(/\p{White_Space}+/u) : [];
       const list = [];
       let extra = null;
       for (const p of parts) {
@@ -356,9 +416,11 @@ function run(state, token, value, args, d) {
       return { ok: true, warn: false };
     }
     case 'free':
-      state['ls.live'] = String(d.live === null ? d.shown - 1 : d.live);
-      state['ls.mode'] = 'free';
-      return { ok: true, warn: false };
+      if (!d.fixed) return { ok: true, warn: false };
+      return scoring(() => {
+        state['ls.live'] = String(d.live === null ? d.shown : d.live);
+        state['ls.mode'] = 'free';
+      });
     case 'extra': {
       const lower = value.toLowerCase();
       if (lower !== 'on' && lower !== 'off') return REJECT;
@@ -385,7 +447,7 @@ function run(state, token, value, args, d) {
       let any = false;
       const text = { t1name: 'ls.t1name', t2name: 'ls.t2name', title: 'ls.title', collabel: 'ls.collabel', extralabel: 'ls.extralabel', totallabel: 'ls.totallabel', ballname: 'ls.ball.name', strikename: 'ls.strike.name', outname: 'ls.out.name' };
       for (const [arg, key] of Object.entries(text)) {
-        if (args[arg] !== undefined && args[arg] !== null) { state[key] = String(args[arg]).trim(); any = true; }
+        if (args[arg] !== undefined && args[arg] !== null) { state[key] = trim(args[arg]); any = true; }
       }
       return any ? { ok: true, warn: false } : REJECT;
     }

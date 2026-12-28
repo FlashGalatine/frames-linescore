@@ -383,6 +383,13 @@
    },
    {
     "cmd": "undo",
+    "source": "panel",
+    "columns": 9,
+    "live": 0,
+    "expect": { "mode": "free", "title": "", "totalLabel": "R", "labels": [{ "on": true }] }
+   },
+   {
+    "cmd": "undo",
     "warn": true,
     "unchanged": true,
     "source": "panel"
@@ -527,6 +534,94 @@
   ]
  },
  {
+  "name": "free-last-inning-equalizer",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "baseball"},
+   {"cmd": "innings", "source": "panel", "value": "1"},
+   {"cmd": "t1+", "source": "panel"},
+   {"cmd": "t1+", "source": "panel"},
+   {"cmd": "t2+", "source": "panel", "columns": 1, "live": 0, "expect": {"over": false, "lead": 0, "teams": [{"scores": [2]}, {"scores": [1]}]}},
+   {"cmd": "t2+", "source": "panel", "columns": 1, "live": 0, "expect": {"over": false, "lead": null, "teams": [{"scores": [2]}, {"scores": [2]}]}},
+   {"cmd": "next", "source": "panel", "columns": 2, "live": 1, "expect": {"over": false, "columns": [{"state": "done"}, {"extra": true}], "teams": [{"scores": [2, null]}, {"scores": [2, null]}]}}
+  ]
+ },
+ {
+  "name": "free-cleared-extra-stays-live-until-next",
+  "steps": [
+   {"cmd": "innings", "value": "1"},
+   {"cmd": "next", "source": "panel", "columns": 2, "live": 1},
+   {"cmd": "next", "source": "panel", "columns": 3, "live": 2},
+   {"cmd": "t1", "value": "2 -", "columns": 3, "live": 2},
+   {"cmd": "t2", "value": "2 -", "columns": 2, "live": 1, "expect": {"teams": [{"scores": [0, null]}, {"scores": [0, null]}]}},
+   {"cmd": "undo", "source": "panel", "columns": 3, "live": 2, "expect": {"teams": [{"scores": [0, null]}, {"scores": [0, 0]}]}},
+   {"cmd": "t2", "value": "2 -", "columns": 2, "live": 1},
+   {"cmd": "t1+", "columns": 2, "live": 1, "expect": {"over": false, "lead": 0}},
+   {"cmd": "t2+", "columns": 2, "live": 1, "expect": {"over": false, "lead": null, "teams": [{"scores": [0, 1]}, {"scores": [0, 1]}]}},
+   {"cmd": "next", "source": "panel", "columns": 3, "live": 2},
+   {"cmd": "undo", "source": "panel", "columns": 2, "live": 1, "expect": {"over": false, "lead": null}},
+   {"cmd": "t2+", "columns": 2, "live": 1},
+   {"cmd": "next", "source": "panel", "columns": 2, "live": null, "expect": {"over": true, "lead": 1}}
+  ]
+ },
+ {
+  "name": "free-shrinking-the-format-cannot-skip-the-reopened-extra",
+  "steps": [
+   {"cmd": "innings", "value": "2"},
+   {"cmd": "next", "source": "panel"},
+   {"cmd": "next", "source": "panel"},
+   {"cmd": "t1", "value": "2 -"},
+   {"cmd": "t2", "value": "2 -", "columns": 3, "live": 2},
+   {"cmd": "innings", "value": "1", "columns": 2, "live": 1},
+   {"cmd": "innings", "value": "2", "columns": 2, "live": 1},
+   {"cmd": "t1", "value": "2 4", "live": 1, "expect": {"over": false}},
+   {"cmd": "next", "source": "panel", "live": null, "expect": {"over": true, "lead": 0}}
+  ]
+ },
+ {
+  "name": "free-saved-cursor-past-last-recorded-extra",
+  "seed": {"ls.innings": "1", "ls.t1scores": "0", "ls.t2scores": "0", "ls.live": "2"},
+  "steps": [
+   {"columns": 2, "live": 1},
+   {"cmd": "t2", "value": "2 1", "columns": 2, "live": 1, "expect": {"over": false}},
+   {"cmd": "undo", "source": "panel", "columns": 2, "live": 1},
+   {"cmd": "t1+", "columns": 2, "live": 1, "expect": {"over": false}},
+   {"cmd": "t2+", "columns": 2, "live": 1, "expect": {"over": false, "lead": null}}
+  ]
+ },
+ {
+  "name": "free-last-inning-lead",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "baseball"},
+   {"cmd": "innings", "source": "panel", "value": "1"},
+   {"cmd": "t1+", "source": "panel"},
+   {"cmd": "t1+", "source": "panel"},
+   {"cmd": "t2+", "source": "panel", "columns": 1, "live": 0, "expect": {"over": false, "lead": 0, "teams": [{"scores": [2]}, {"scores": [1]}]}},
+   {"cmd": "next", "source": "panel", "columns": 1, "live": null, "expect": {"over": true, "lead": 0, "teams": [{"scores": [2]}, {"scores": [1]}]}},
+   {"cmd": "undo", "source": "panel", "columns": 1, "live": 0, "expect": {"over": false}},
+   {"cmd": "t2+", "source": "panel", "columns": 1, "live": 0, "expect": {"over": false, "lead": null, "teams": [{"scores": [2]}, {"scores": [2]}]}}
+  ]
+ },
+ {
+  "name": "free-last-inning-draw",
+  "steps": [
+   {"cmd": "innings", "source": "panel", "value": "1"},
+   {"cmd": "extra", "source": "panel", "value": "off"},
+   {"cmd": "t1", "source": "panel", "value": "1 2"},
+   {"cmd": "t2", "source": "panel", "value": "1 2", "columns": 1, "live": 0, "expect": {"over": false, "lead": null, "teams": [{"scores": [2]}, {"scores": [2]}]}},
+   {"cmd": "next", "source": "panel", "columns": 1, "live": null, "expect": {"over": true, "lead": null}}
+  ]
+ },
+ {
+  "name": "free-future-scores-stay-open",
+  "steps": [
+   {"cmd": "innings", "source": "panel", "value": "2"},
+   {"cmd": "t1", "source": "panel", "value": "2 3"},
+   {"cmd": "t2", "source": "panel", "value": "2 1", "live": 0, "expect": {"columns": [{"state": "live"}, {"state": "open"}]}},
+   {"cmd": "next", "source": "panel", "live": 1, "expect": {"columns": [{"state": "done"}, {"state": "live"}], "teams": [{"scores": [0, 3]}, {"scores": [0, 1]}]}},
+   {"cmd": "next", "source": "panel", "live": null, "expect": {"over": true, "lead": 0}}
+  ]
+ },
+ {
   "name": "free-tie-adds",
   "steps": [
    {
@@ -541,7 +636,30 @@
    {
     "cmd": "t2",
     "value": "1 2",
+    "columns": 1,
+    "live": 0,
+    "expect": {
+     "over": false,
+     "lead": null,
+     "teams": [
+      {
+       "scores": [
+        2
+       ]
+      },
+      {
+       "scores": [
+        2
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
     "columns": 2,
+    "live": 1,
     "expect": {
      "over": false,
      "lead": null,
@@ -565,6 +683,14 @@
    {
     "cmd": "t2",
     "value": "2 0",
+    "live": 1,
+    "expect": {
+     "over": false
+    }
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
     "columns": 2,
     "live": null,
     "expect": {
@@ -726,12 +852,24 @@
     "value": "1 1"
    },
    {
+    "cmd": "next",
+    "source": "panel",
+    "live": 1,
+    "warn": false
+   },
+   {
     "cmd": "t1",
     "value": "2 1"
    },
    {
     "cmd": "t2",
     "value": "2 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
+    "live": 2,
+    "warn": false
    },
    {
     "cmd": "t1",
@@ -742,12 +880,24 @@
     "value": "3 1"
    },
    {
+    "cmd": "next",
+    "source": "panel",
+    "live": 3,
+    "warn": false
+   },
+   {
     "cmd": "t1",
     "value": "4 1"
    },
    {
     "cmd": "t2",
     "value": "4 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
+    "live": 4,
+    "warn": false
    },
    {
     "cmd": "t1",
@@ -758,12 +908,24 @@
     "value": "5 1"
    },
    {
+    "cmd": "next",
+    "source": "panel",
+    "live": 5,
+    "warn": false
+   },
+   {
     "cmd": "t1",
     "value": "6 1"
    },
    {
     "cmd": "t2",
     "value": "6 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
+    "live": 6,
+    "warn": false
    },
    {
     "cmd": "t1",
@@ -774,12 +936,24 @@
     "value": "7 1"
    },
    {
+    "cmd": "next",
+    "source": "panel",
+    "live": 7,
+    "warn": false
+   },
+   {
     "cmd": "t1",
     "value": "8 1"
    },
    {
     "cmd": "t2",
     "value": "8 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
+    "live": 8,
+    "warn": false
    },
    {
     "cmd": "t1",
@@ -790,12 +964,24 @@
     "value": "9 1"
    },
    {
+    "cmd": "next",
+    "source": "panel",
+    "live": 9,
+    "warn": false
+   },
+   {
     "cmd": "t1",
     "value": "10 1"
    },
    {
     "cmd": "t2",
     "value": "10 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
+    "live": 10,
+    "warn": false
    },
    {
     "cmd": "t1",
@@ -803,7 +989,12 @@
    },
    {
     "cmd": "t2",
-    "value": "11 1",
+    "value": "11 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
+    "live": 11,
     "warn": false
    },
    {
@@ -814,6 +1005,16 @@
    {
     "cmd": "t2",
     "value": "12 1",
+    "live": 11,
+    "warn": false,
+    "columns": 12,
+    "expect": {
+     "over": false
+    }
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
     "warn": true,
     "columns": 12,
     "live": null,
@@ -968,20 +1169,47 @@
       }
      ]
     }
-   },
-   {
-    "cmd": "t2-",
-    "expect": {
-     "teams": [
-      {},
-      {
-       "scores": [
-        0
-       ]
-      }
-     ]
-    }
    }
+  ]
+ },
+ {
+  "name": "blank-minus-team-one",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t1-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "blank-minus-team-two",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t2-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "blank-minus-both",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t1-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}},
+   {"cmd": "t2-", "source": "panel", "warn": true, "unchanged": true, "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "minus-recorded-zero",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t2", "source": "panel", "value": "1 0"},
+   {"cmd": "t2-", "source": "panel", "ok": true, "warn": false, "unchanged": true, "live": 0, "expect": {"teams": [{"scores": [null]}, {"scores": [0]}]}},
+   {"cmd": "undo", "source": "panel", "live": 0, "expect": {"over": false, "teams": [{"scores": [null]}, {"scores": [null]}]}}
+  ]
+ },
+ {
+  "name": "minus-valid-score",
+  "steps": [
+   {"cmd": "preset", "source": "panel", "value": "sfl"},
+   {"cmd": "t1+", "source": "panel"},
+   {"cmd": "t1-", "source": "panel", "warn": false, "live": 0, "expect": {"teams": [{"scores": [0]}, {"scores": [null]}]}},
+   {"cmd": "undo", "source": "panel", "live": 0, "expect": {"teams": [{"scores": [1]}, {"scores": [null]}]}}
   ]
  },
  {
@@ -1133,6 +1361,7 @@
     "source": "panel",
     "live": 1,
     "expect": {
+     "labels": [{ "name": "Games", "value": 3 }],
      "teams": [
       {
        "name": "East",
@@ -1280,7 +1509,11 @@
    },
    {
     "cmd": "t2",
-    "value": "1 1",
+    "value": "1 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
     "expect": {
      "columns": [
       {},
@@ -1308,7 +1541,11 @@
    },
    {
     "cmd": "t2",
-    "value": "2 1",
+    "value": "2 1"
+   },
+   {
+    "cmd": "next",
+    "source": "panel",
     "expect": {
      "columns": [
       {},
@@ -1484,6 +1721,79 @@
      ]
     }
    }
+  ]
+ },
+ {
+  "name": "signed-int32-limits",
+  "steps": [
+   { "cmd": "t1", "value": "3 -2147483648", "expect": { "teams": [{ "scores": [null, null, 0] }] } },
+   { "cmd": "t1", "value": "3 +2147483647", "expect": { "teams": [{ "scores": [null, null, 99] }] } },
+   { "cmd": "t1", "value": "3 -2147483649", "warn": true, "unchanged": true },
+   { "cmd": "t1", "value": "3 2147483648", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "dotnet-numeric-whitespace",
+  "steps": [
+   { "cmd": "t1", "value": "1\u00857", "expect": { "teams": [{ "scores": [7] }] } },
+   { "cmd": "t1", "value": "1 8\ufeff", "warn": true, "unchanged": true },
+   { "cmd": "t1", "value": "1 9\u0000", "expect": { "teams": [{ "scores": [9] }] } }
+  ]
+ },
+ {
+  "name": "label-keeps-line-breaks",
+  "steps": [
+   { "cmd": "ball", "value": "NAME   Games\nWon  ", "expect": { "labels": [{ "name": "Games\nWon" }] } }
+  ]
+ },
+ {
+  "name": "spaced-guard-stamp-is-ignored",
+  "seed": { "ls.lastnext": " 1000 " },
+  "steps": [
+   { "cmd": "next", "now": 1500, "live": 1 }
+  ]
+ },
+ {
+  "name": "unreadable-clock-uses-real-time",
+  "seed": { "ls.lastnext": "1000" },
+  "steps": [
+   { "cmd": "next", "now": "1e3", "live": 1 },
+   { "cmd": "next", "now": "unreadable", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "guard-checks-int64-without-rounding",
+  "seed": { "ls.lastnext": "9223372036854745807" },
+  "steps": [
+   { "cmd": "next", "now": "9223372036854775806", "warn": true, "unchanged": true },
+   { "cmd": "next", "now": "9223372036854775807", "live": 1 },
+   { "cmd": "next", "now": "9223372036854775808", "live": 2 }
+  ]
+ },
+ {
+  "name": "calling-style-dispatch",
+  "steps": [
+   { "cmd": "!ls", "args": { "input0": "t1", "rawInput": "t1 3 20" }, "expect": { "teams": [{ "scores": [null, null, 20] }] } },
+   { "cmd": "!ls", "args": { "input0": " T1Name ", "rawInput": " t1name  Team East Coast " }, "expect": { "teams": [{ "name": "Team East Coast" }] } },
+   { "cmd": "!ls", "args": { "input0": "next", "rawInput": "next" }, "live": 1 },
+   { "cmd": "!ls", "args": { "input0": "other", "rawInput": "other 1 2" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "calling-style-dedicated",
+  "steps": [
+   { "cmd": "!t1", "args": { "rawInput": "3 20" }, "expect": { "teams": [{ "scores": [null, null, 20] }] } },
+   { "cmd": "!t1+", "args": { "rawInput": "" }, "expect": { "teams": [{ "scores": [1] }] } },
+   { "cmd": " !!T1Name   Team West Coast ", "expect": { "teams": [{ "name": "Team West Coast" }] } },
+   { "cmd": "!t1name ignored", "args": { "input0": "hide", "rawInput": "hide and seek" }, "expect": { "teams": [{ "name": "hide and seek" }] } }
+  ]
+ },
+ {
+  "name": "calling-style-explicit-value",
+  "steps": [
+   { "cmd": "t1", "value": "3 20", "expect": { "teams": [{ "scores": [null, null, 20] }] } },
+   { "cmd": "t1 3 1", "value": "3 2", "args": { "rawInput": "3 3" }, "expect": { "teams": [{ "scores": [null, null, 2] }] } },
+   { "cmd": "t1", "value": "", "args": { "rawInput": "3 4" }, "warn": true, "unchanged": true }
   ]
  },
  {
@@ -1838,6 +2148,97 @@
   ]
  },
  {
+  "name": "undo-counts-only-reset",
+  "steps": [
+   { "cmd": "out", "value": "2" },
+   { "cmd": "reset", "expect": { "labels": [{}, {}, { "value": 0 }] } },
+   { "cmd": "reset" },
+   { "cmd": "undo", "source": "panel", "expect": { "labels": [{}, {}, { "value": 2 }] } },
+   { "cmd": "undo", "source": "panel", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "undo-free-before-undoing-the-last-win",
+  "steps": [
+   { "cmd": "preset", "value": "sfl" },
+   { "cmd": "t1win", "source": "panel" },
+   { "cmd": "t2win", "source": "panel", "live": 2 },
+   { "cmd": "free", "live": 2, "expect": { "mode": "free" } },
+   { "cmd": "free", "ok": true, "unchanged": true },
+   {
+    "cmd": "undo", "source": "panel", "live": 2,
+    "expect": { "mode": "fixed", "teams": [{ "scores": [10, 0, null] }, { "scores": [0, 10, null] }] }
+   },
+   {
+    "cmd": "undo", "source": "panel", "live": 1,
+    "expect": { "mode": "fixed", "teams": [{ "scores": [10, null] }, { "scores": [0, null] }] }
+   }
+  ]
+ },
+ {
+  "name": "undo-score-restores-counts-but-keeps-later-label-edits",
+  "steps": [
+   { "cmd": "ball", "value": "3" },
+   { "cmd": "strike", "value": "1" },
+   { "cmd": "out", "value": "2" },
+   { "cmd": "next", "live": 1 },
+   { "cmd": "ball", "value": "0" },
+   { "cmd": "strike", "value": "0" },
+   { "cmd": "out", "value": "0" },
+   { "cmd": "title", "value": "Final" },
+   { "cmd": "out", "value": "name Outs" },
+   {
+    "cmd": "undo", "live": 0,
+    "expect": {
+     "title": "Final", "teams": [{ "scores": [null] }, { "scores": [null] }],
+     "labels": [{ "value": 3 }, { "value": 1 }, { "name": "Outs", "value": 2 }]
+    }
+   }
+  ]
+ },
+ {
+  "name": "undo-new-then-legacy-snapshots",
+  "seed": { "ls.undo": "1|0|1\njunk\n1,2|0,0|2", "ls.out.value": "2" },
+  "steps": [
+   { "cmd": "t2+" },
+   { "cmd": "undo", "source": "panel", "live": 0, "expect": { "teams": [{}, { "scores": [null] }] } },
+   {
+    "cmd": "undo", "source": "panel", "live": 2,
+    "expect": { "teams": [{ "scores": [1, 2] }, { "scores": [0, 0] }], "labels": [{}, {}, { "value": 2 }] }
+   },
+   { "cmd": "undo", "source": "panel", "live": 1, "expect": { "teams": [{ "scores": [1, null] }, { "scores": [0, null] }] } },
+   { "cmd": "undo", "source": "panel", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "undo-preset-restores-custom-format-and-multiline-labels",
+  "seed": {
+   "ls.innings": "2", "ls.worth": "4,7", "ls.extraworth": "11", "ls.extra": "off",
+   "ls.collabel": "Game|1", "ls.extralabel": "🌟\nOT", "ls.totallabel": "Sum", "ls.title": "Final | %0A\r\n2|1|0",
+   "ls.hidden": "1", "ls.ball.name": "B|alls", "ls.strike.name": "K\nK", "ls.out.name": "O%7C",
+   "ls.ball.on": "1", "ls.strike.on": "0", "ls.out.on": "1", "ls.ball.value": "3", "ls.strike.value": "1", "ls.out.value": "2",
+   "ls.t1scores": "4", "ls.t2scores": "0,1", "ls.live": "1"
+  },
+  "steps": [
+   { "cmd": "preset", "value": "sfl", "live": 0, "expect": { "mode": "fixed", "hidden": false } },
+   { "cmd": "t1name", "value": "East" },
+   {
+    "cmd": "undo", "source": "panel", "columns": 2, "live": 1,
+    "expect": {
+     "mode": "free", "hidden": true, "totalLabel": "Sum", "title": "Final | %0A\r\n2|1|0",
+     "settings": { "innings": 2, "worth": [4, 7], "extraWorth": 11, "extraOn": false, "colLabel": "Game|1", "extraLabel": "🌟\nOT" },
+     "teams": [{ "name": "East", "scores": [4, null] }, { "scores": [0, 1] }],
+     "labels": [
+      { "name": "B|alls", "on": true, "value": 3 },
+      { "name": "K\nK", "on": false, "value": 1 },
+      { "name": "O%7C", "on": true, "value": 2 }
+     ]
+    }
+   },
+   { "cmd": "undo", "source": "panel", "warn": true, "unchanged": true }
+  ]
+ },
+ {
   "name": "preset-can-be-undone",
   "steps": [
    {
@@ -1866,8 +2267,14 @@
    {
     "cmd": "undo",
     "source": "panel",
+    "columns": 3,
+    "live": 1,
     "expect": {
-     "mode": "free",
+     "mode": "fixed",
+     "title": "TEAM BATTLE",
+     "totalLabel": "TOTAL",
+     "settings": { "innings": 3, "worth": [10, 10, 20], "extraWorth": 5, "extraOn": true, "colLabel": "SET", "extraLabel": "EXTRA" },
+     "labels": [{ "on": false }, { "on": false }, { "on": false }],
      "teams": [
       {
        "scores": [
