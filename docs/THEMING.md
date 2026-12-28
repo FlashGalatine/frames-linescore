@@ -138,7 +138,11 @@ For polish beyond this, such as shrinking long names to fit, read [`frames-theme
 
 If you like Ballpark's layout, you don't need a new theme. Every color and font is a variable at the top of its `theme.css`, so a skin is a short file of overrides in `frames-themes/ballpark/skins/`, chosen with `?skin=<name>` in the source's URL. Skin names can use lowercase letters, digits and hyphens.
 
-A hand-painted outfield board, [`skins/crosley.css`](../frames-themes/ballpark/skins/crosley.css), which also needs one override because its name cells are light:
+The score grid sets the board width. A long title or count name ends in an ellipsis. Column and total headings shrink from 18px to 12px before using an ellipsis. Check your font with `SET 10`, `OVERTIME` and `TOTAL` in OBS.
+
+Choose the live heading and outline with `--bp-live`. The points inside a live cell use `--bp-live-text`, which defaults to `var(--bp-live)`. Check the heading against the panel and the points against the cell, since those backgrounds can differ.
+
+The [Crosley skin](../frames-themes/ballpark/skins/crosley.css) keeps a gold heading on the red panel and uses dark digits on the cream cards.
 
 ```css
 :root {
@@ -150,6 +154,7 @@ A hand-painted outfield board, [`skins/crosley.css`](../frames-themes/ballpark/s
   --bp-zero: #8d8a84;
   --bp-lead: #c8102e;
   --bp-live: #ffe08a;
+  --bp-live-text: var(--bp-digit);
   --bp-font: Stencil, Impact, "Arial Narrow", sans-serif;
   --bp-digit-font: Stencil, Impact, "Arial Narrow", sans-serif;
   --bp-radius: 0;
@@ -157,7 +162,7 @@ A hand-painted outfield board, [`skins/crosley.css`](../frames-themes/ballpark/s
 .bp-name { color: #2a2a2e; font-weight: 400; }
 ```
 
-A school-field electronic board, [`skins/led.css`](../frames-themes/ballpark/skins/led.css):
+The [LED skin](../frames-themes/ballpark/skins/led.css) keeps amber points inside the black cells and uses a dark live heading against the orange panel.
 
 ```css
 :root {
@@ -174,6 +179,7 @@ A school-field electronic board, [`skins/led.css`](../frames-themes/ballpark/ski
   --bp-radius: 0;
 }
 .bp-title, .bp-head, .bp-label { font-style: italic; }
+.bp-head.is-live { color: var(--bp-cell); }
 .bp-cell, .bp-total, .bp-label b { font-weight: 700; font-style: normal; }
 ```
 

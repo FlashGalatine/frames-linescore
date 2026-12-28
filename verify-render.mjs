@@ -484,6 +484,99 @@ async function verifyPanelPort() {
   }
 }
 
+// Feed the renderer through its public event so the same cases exercise every skin
+// without changing the mock match. Read actual line boxes after the skin fonts load.
+async function verifyBallparkLayout(page, skin) {
+  const result = await page.evaluate(async () => {
+    const board = document.getElementById('board');
+    const detail = {
+      title: 'FINAL', totalLabel: 'TOTAL', hidden: false, lead: null,
+      columns: [{ label: 'SET 10', state: 'live', worth: 20 }, { label: 'OVERTIME', state: 'open', worth: 5 }],
+      teams: ['East', 'West'].map(name => ({ name, scores: [null, null], total: 0 })),
+      labels: ['ball', 'strike', 'out'].map(key => ({ key, name: key, on: true, value: 2 })),
+    };
+    const paint = () => window.dispatchEvent(new CustomEvent('linescore:update', { detail }));
+    paint();
+    await document.fonts.ready;
+    paint();
+    const width = () => board.getBoundingClientRect().width;
+    const head = i => document.querySelectorAll('.bp-head')[i];
+    const size = i => parseFloat(getComputedStyle(head(i)).fontSize);
+    const fits = node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const text = range.getBoundingClientRect(), cell = node.getBoundingClientRect();
+      const css = getComputedStyle(node);
+      return text.width > 0 && text.left >= cell.left + parseFloat(css.paddingLeft) &&
+        text.right <= cell.right - parseFloat(css.paddingRight);
+    };
+    const ellipsis = node => {
+      const style = getComputedStyle(node);
+      return style.overflowX === 'hidden' && style.textOverflow === 'ellipsis';
+    };
+    const live = document.querySelector('.bp-cell.is-live');
+    const luminance = color => {
+      const [r, g, b] = color.match(/\d+/g).map(n => n / 255)
+        .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (text, background) => {
+      const [dark, light] = [getComputedStyle(text).color, getComputedStyle(background).backgroundColor]
+        .map(luminance).sort((a, b) => a - b);
+      return (light + .05) / (dark + .05);
+    };
+    const pointsContrast = contrast(live, live), headingContrast = contrast(head(0), board);
+    const initial = width();
+    const set = head(0).textContent === 'SET 10' && fits(head(0));
+    const total = head(2).textContent === 'TOTAL' && fits(head(2));
+    const overtime = head(1).textContent === 'OVERTIME' &&
+      (fits(head(1)) || (size(1) < size(2) && ellipsis(head(1))));
+    const points = live.textContent;
+    detail.title = 'W'.repeat(60);
+    paint();
+    const titled = width();
+    detail.title = 'FINAL';
+    for (const label of detail.labels) label.name = 'W'.repeat(24);
+    paint();
+    const counted = width();
+    const counts = [...document.querySelectorAll('.bp-label')];
+    const readable = counts.length === 3 && counts.every(row => {
+      const name = row.querySelector('span'), value = row.querySelector('b');
+      return (fits(name) || ellipsis(name)) && value.textContent === '2' && fits(value) &&
+        value.getBoundingClientRect().right <= board.getBoundingClientRect().right;
+    });
+    detail.columns[0].label = detail.totalLabel = 'W'.repeat(24);
+    paint();
+    const small = size(0);
+    const clipped = [0, 2].every(i => ellipsis(head(i)) && !fits(head(i)));
+    detail.columns[0].label = '1';
+    paint();
+    const fitted = clipped && small < size(0) && size(2) < size(0);
+
+    // A short count still needs its full name and number beside two long ones.
+    detail.columns.pop();
+    for (const team of detail.teams) team.scores.pop();
+    detail.labels[2].name = 'Out';
+    detail.labels[2].value = 99;
+    paint();
+    const out = document.querySelector('.bp-label[data-key="out"]');
+    const short = fits(out.querySelector('span')) && fits(out.querySelector('b')) &&
+      out.querySelector('b').getBoundingClientRect().right <= board.getBoundingClientRect().right;
+    return { initial, titled, counted, readable, short, set, total, overtime, points, fitted,
+      pointsContrast, headingContrast };
+  });
+  const test = (name, ok) => check(skin + ' ' + name, ok, JSON.stringify(result));
+  test('shows SET 10 in full', result.set);
+  test('shows TOTAL in full', result.total);
+  test('fits or ellipsizes OVERTIME', result.overtime);
+  test('shrinks and ellipsizes long column and total labels and restores short headings', result.fitted);
+  test('keeps live points legible against their cell', result.points === '+20' && result.pointsContrast >= 4.5);
+  test('keeps the live heading legible against the panel', result.headingContrast >= 4.5);
+  test('keeps the grid width with a 60-character title', result.initial === result.titled);
+  test('keeps Out and its value visible beside two long count names', result.short);
+  test('keeps the grid width and all values visible with long counts', result.initial === result.counted && result.readable);
+}
+
 async function verifyTheme(browser) {
   console.log('\n[theme: ballpark]');
   const url = `${BASE}/frames-themes/ballpark/panels/board-1200x260.html?sbport=${WS_PORT}`;
@@ -561,6 +654,7 @@ async function verifyTheme(browser) {
 
   // CSS-only skins
   const base = await panelColor(page);
+  await verifyBallparkLayout(page, 'green');
   for (const skin of ['crosley', 'led']) {
     const p = await newPage(browser, { viewport: { width: 1200, height: 260 } });
     await p.goto(`${url}&skin=${skin}`, { waitUntil: 'load' });
@@ -568,6 +662,7 @@ async function verifyTheme(browser) {
     await sleep(150);
     check(`the ${skin} skin changes colors by CSS alone`, await panelColor(p) !== base, await panelColor(p));
     await p.screenshot({ path: resolve(__dirname, `test-render-${skin}.png`) });
+    await verifyBallparkLayout(p, skin);
     await p.close();
   }
   const odd = await newPage(browser, { viewport: { width: 1200, height: 260 } });

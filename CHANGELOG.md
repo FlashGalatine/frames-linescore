@@ -4,6 +4,15 @@ All notable changes to **Frames** are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-28
+
+**Existing installations** — Copy the updated `frames-themes` folder and refresh the Ballpark browser source in OBS. The actions and control dock stay the same.
+
+### Fixed
+
+- Ballpark fits column and total headings to their cells and shortens oversized labels with an ellipsis. Long titles and count names leave the grid width and count values intact.
+- Crosley uses dark live points on cream. LED uses a dark live heading on orange. Skin authors can set `--bp-live-text` independently of the live heading and outline.
+
 ## [0.1.31] - 2026-12-28
 
 **Existing installations** — Copy `frames-shared` and reload the control dock. If the dock uses a bundled copy of the panel, refresh that copy too. The Sprint 3 actions need no further changes. With older actions, select `?legacy=1` explicitly until both actions have been updated.
