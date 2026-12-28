@@ -224,20 +224,22 @@ function clearScores(state) {
 
 const nowOf = (args) => parseMillis(args._now) ?? BigInt(Date.now());
 
-// Two people typing the same thing, or a panel click on top of a chat command, must not
-// count twice: stream delay plus typing puts them seconds apart. Only panel-after-panel is
-// free, because the panel handles its own double-clicks and a burst there is deliberate.
+// Only chat commands consume or extend a repeat window. Ignore panel
+// timestamps saved by older actions when switching to the new guard.
+const isChat = (args) => trim(args.commandId) !== '';
+
 function refused(state, key, args) {
+  if (!isChat(args) || get(state, `ls.last${key}from`, '') === 'panel') return false;
   const last = parseMillis(get(state, `ls.last${key}`, ''));
   if (last === null) return false;
   const since = nowOf(args) - last;
-  if (since < 0 || since >= CHAT_GUARD_MS) return false;
-  return !(args.source === 'panel' && get(state, `ls.last${key}from`, '') === 'panel');
+  return since >= 0 && since < CHAT_GUARD_MS;
 }
 
 function stamp(state, key, args) {
+  if (!isChat(args)) return;
   state[`ls.last${key}`] = String(nowOf(args));
-  state[`ls.last${key}from`] = args.source === 'panel' ? 'panel' : 'chat';
+  state[`ls.last${key}from`] = 'chat';
 }
 
 function clearGuard(state, key) {

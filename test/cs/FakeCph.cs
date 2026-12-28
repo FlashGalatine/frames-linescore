@@ -63,4 +63,5 @@ public static class World
 
 // Streamer.bot gives CPHInline its CPH member; here each namespace's partial class does.
 namespace Command { public partial class CPHInline { public FakeCph CPH { get { return World.Cph; } } } }
+namespace ProductionCommand { public partial class CPHInline { public FakeCph CPH { get { return World.Cph; } } } }
 namespace Push { public partial class CPHInline { public FakeCph CPH { get { return World.Cph; } } } }

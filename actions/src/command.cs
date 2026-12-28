@@ -225,22 +225,24 @@ public class CPHInline
         return true;
     }
 
-    // Two people typing the same thing, or a panel click on top of a chat command, must not
-    // count twice: stream delay plus typing puts them seconds apart. Only panel-after-panel
-    // is free, because the panel handles its own double-clicks and a burst there is deliberate.
+    // Only chat commands carry a commandId. Panel, Stream Deck and hotkey
+    // presses neither consume nor extend the chat repeat window.
+    bool IsChat() { return !string.IsNullOrWhiteSpace(Arg("commandId", "")); }
+
     bool Refused(string key)
     {
+        if (!IsChat() || Var("ls.last" + key + "from", "") == "panel") return false;
         long last;
         if (!long.TryParse(Var("ls.last" + key, ""), NumberStyles.None, CultureInfo.InvariantCulture, out last)) return false;
         long since = Now() - last;
-        if (since < 0 || since >= ChatGuardMs) return false;
-        return !(Arg("source", "") == "panel" && Var("ls.last" + key + "from", "") == "panel");
+        return since >= 0 && since < ChatGuardMs;
     }
 
     void Stamp(string key)
     {
+        if (!IsChat()) return;
         Set("ls.last" + key, Now().ToString(CultureInfo.InvariantCulture));
-        Set("ls.last" + key + "from", Arg("source", "") == "panel" ? "panel" : "chat");
+        Set("ls.last" + key + "from", "chat");
     }
 
     void ClearGuard(string key)
@@ -256,9 +258,11 @@ public class CPHInline
 
     long Now()
     {
+#if FRAMES_TEST_CLOCK
         long now;
-        return long.TryParse(Arg("_now", null) ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out now)
-            ? now : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (long.TryParse(Arg("_now", null) ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out now)) return now;
+#endif
+        return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     }
 
     // `t1 3 20` sets team 1's inning 3 to 20; `t1 3 -` clears it.

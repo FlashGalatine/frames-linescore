@@ -33,7 +33,9 @@ public static class Driver
     {
         cph.Warns = 0;
         cph.Broadcasts.Clear();
-        bool ok = command ? new Command.CPHInline().Execute() : new Push.CPHInline().Execute();
+        bool ok = !command ? new Push.CPHInline().Execute()
+            : cph.Args.Remove("_productionClock") ? new ProductionCommand.CPHInline().Execute()
+            : new Command.CPHInline().Execute();
         int warns = cph.Warns;
         string hidden = HiddenState(cph);
         string[] messages = cph.Broadcasts.ToArray();

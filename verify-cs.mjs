@@ -60,9 +60,12 @@ process.on('exit', () => {
   catch (error) { console.warn(`Could not remove ${work}: ${error.message}`); }
 });
 const compileFiles = [];
-for (const [ns, src] of Object.entries(sources)) {
-  const file = join(work, FILES[ns]);
-  writeFileSync(file, `namespace ${ns} {\n${src.replace('public class CPHInline', 'public partial class CPHInline')}\n}\n`, 'utf8');
+// Compile both versions of Command in the same driver. Only the scenario copy
+// can read a supplied clock. The pasteable copy must always use real time.
+for (const [ns, src] of Object.entries({ ...sources, ProductionCommand: sources.Command })) {
+  const file = join(work, ns + '.cs');
+  const define = ns === 'Command' ? '#define FRAMES_TEST_CLOCK\n' : '';
+  writeFileSync(file, `${define}namespace ${ns} {\n${src.replace('public class CPHInline', 'public partial class CPHInline')}\n}\n`, 'utf8');
   compileFiles.push(file);
 }
 compileFiles.push(join(ROOT, 'test/cs/FakeCph.cs'), join(ROOT, 'test/cs/Driver.cs'));
@@ -136,6 +139,10 @@ function single(name, lines, test) {
     if (!test(out.payload, out)) return JSON.stringify(out).slice(0, 300);
   } });
 }
+
+single('production ignores an injected _now on chat commands',
+  [run({ command: 'next', commandId: 'chat', _now: '0', _productionClock: '1' })],
+  (p, out) => p.columns[1].state === 'live' && Number(out.hidden['ls.lastnext']) > 0);
 
 // 5. JSON round trip: awkward team names survive exactly.
 for (const name of ['Team "East" \\ Coast', 'Line\nBreak', 'Tab\there', 'NFC | Phoxx', 'Ünï 🥊 名前', 'ends with \\']) {
