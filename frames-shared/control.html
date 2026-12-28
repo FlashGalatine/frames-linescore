@@ -222,7 +222,12 @@
   }
   // Enter is Set, except while an IME is composing, where it only commits the character.
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.isComposing && e.target.dataset.field) flushFields();
+    if (e.isComposing) return;
+    if (e.repeat && (e.key === 'Enter' || (e.key === ' ' && e.target.closest('button')))) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Enter' && e.target.dataset.field) flushFields();
   });
   // A focused box sits out every broadcast, so it catches up when focus leaves. Deferred, because
   // removing a focused box fires this from inside a render.
@@ -257,9 +262,9 @@
   document.addEventListener('click', function (e) {
     var btn = e.target.closest('button');
     if (!btn) return;
-    // The browser's own count: the second click of a double-click never counts, on any button.
+    // Repeated clicks are intentional on the inning stepper.
     // Scripted and keyboard clicks report 0, so winners keep a time window below as well.
-    if (e.detail > 1) return;
+    if (e.detail > 1 && btn.id !== 'innings-up' && btn.id !== 'innings-down') return;
     if (btn.hasAttribute('data-set')) return flushFields();
     if (btn.dataset.win) {
       var now = Date.now();
@@ -280,33 +285,43 @@
       case 'next': return send('next', '', { source: 'panel' });
       case 'mode-free': return send('free');
       case 'mode-fixed': return sendWorth();
-      case 'innings-up': return S && send('innings', S.settings.innings + 1);
-      case 'innings-down': return S && send('innings', S.settings.innings - 1);
+      case 'innings-up': case 'innings-down':
+        // Evaluate after earlier clicks have changed the count.
+        var delta = btn.id === 'innings-up' ? 1 : -1;
+        return S && send('innings', function () { return S.settings.innings + delta; });
       case 'extra': return S && send('extra', S.settings.extraOn ? 'off' : 'on');
       case 'hide': return S && send(S.hidden ? 'show' : 'hide');
       case 'new-match':
-        return hasScores() || btn.classList.contains('armed') ? armed(btn, function () { send('reset'); }) : send('reset');
+        var hasCounts = S && S.labels.some(function (label) { return label.value !== 0; });
+        return hasScores() || hasCounts || btn.classList.contains('armed') ? armed(btn, function () { send('reset'); }) : send('reset');
     }
   });
 
   document.addEventListener('change', function (e) {
-    var d = e.target.dataset;
-    if (d.gone !== undefined) return;
-    if (d.team) return send('t' + d.team, (+d.col + 1) + ' ' + (e.target.value === '' ? '-' : e.target.value));
+    var box = e.target, d = box.dataset;
+    if (box.type !== 'number' || d.gone !== undefined || !S) return;
+    if (d.worth !== undefined && S.mode !== 'fixed') return;
+    // An incomplete number like "-" reports value="" with badInput set.
+    // Only a genuinely empty score box should send a clear.
+    if (!box.validity.valid || (box.value !== '' && !/^\d+$/.test(box.value))) {
+      box.value = box._liveValue;
+      return;
+    }
+    if (d.team) return send('t' + d.team, (+d.col + 1) + ' ' + (box.value === '' ? '-' : box.value));
     if (d.worth !== undefined) return sendWorth();
-    if (d.labelValue) return send(d.labelValue, e.target.value === '' ? '0' : e.target.value);
+    if (d.labelValue) return send(d.labelValue, box.value === '' ? '0' : box.value);
   });
 
   // The points boxes, as one `worth` command. The list is padded to the innings count, so
   // switching to fixed points always gives every inning a value.
   function sendWorth() {
     if (!S) return;
-    var parts = [];
+    var parts = [], fixed = S.mode === 'fixed';
     for (var i = 0; i < S.settings.innings; i++) {
-      var box = document.querySelector('[data-worth="' + i + '"]');
+      var box = fixed && document.querySelector('[data-worth="' + i + '"]');
       parts.push(box ? (box.value || '0') : worthOf(i));
     }
-    var x = document.querySelector('[data-worth="x"]');
+    var x = fixed && document.querySelector('[data-worth="x"]');
     send('worth', parts.join(' ') + ' x' + (x ? (x.value || '0') : S.settings.extraWorth));
   }
   function worthOf(i) {
@@ -321,11 +336,17 @@
     if (cls) n.className = cls;
     return n;
   }
-  function numberBox(min) {
+  function numberBox() {
     var box = el('input');
     box.type = 'number';
-    box.min = min;
+    box.min = '0';
+    box.max = '99';
     return box;
+  }
+
+  function reflectNumber(box, value) {
+    box._liveValue = value;
+    reflect(box, value);
   }
 
   // Columns come and go one at a time, never by rebuilding: removing a focused input commits
@@ -340,8 +361,7 @@
     h.dataset.head = i;
     grid.insertBefore(h, $('total-head'));
     [1, 2].forEach(function (t) {
-      var cell = numberBox('0');
-      cell.max = '99';
+      var cell = numberBox();
       cell.dataset.team = t;
       cell.dataset.col = i;
       grid.insertBefore(cell, grid.querySelector('[data-total-of="' + t + '"]'));
@@ -385,7 +405,7 @@
       grid.querySelector('[data-total-of="' + (t + 1) + '"]').textContent = team.total;
       S.columns.forEach(function (c, i) {
         var cell = grid.querySelector('input[data-team="' + (t + 1) + '"][data-col="' + i + '"]');
-        reflect(cell, team.scores[i] === null ? '' : team.scores[i]);
+        reflectNumber(cell, team.scores[i] === null ? '' : team.scores[i]);
         cell.classList.toggle('live', c.state === 'live');
       });
     });
@@ -394,7 +414,8 @@
   function renderAward() {
     var fixed = S.mode === 'fixed', liveCol = S.columns.filter(function (c) { return c.state === 'live'; })[0];
     $('winners').hidden = !fixed || !liveCol;
-    $('next').hidden = fixed;
+    $('next').hidden = fixed || !liveCol;
+    $('next').textContent = liveCol === S.columns[S.columns.length - 1] ? 'End match' : 'Next inning';
     document.querySelector('[data-win="1"]').textContent = S.teams[0].name + ' won';
     document.querySelector('[data-win="2"]').textContent = S.teams[1].name + ' won';
     var hint = '';
@@ -425,7 +446,7 @@
       var extra = el('label');
       extra.id = 'worth-extra';
       extra.textContent = 'Extra';
-      var xBox = numberBox('0');
+      var xBox = numberBox();
       xBox.dataset.worth = 'x';
       xBox.setAttribute('aria-label', "Extra's points");
       row.appendChild(points);
@@ -433,7 +454,7 @@
       row.appendChild(xBox);
     }
     while (fixed && worthBoxes < set.innings) {
-      var box = numberBox('0');
+      var box = numberBox();
       box.dataset.worth = worthBoxes;
       box.setAttribute('aria-label', 'Points for inning ' + (worthBoxes + 1));
       row.insertBefore(box, $('worth-extra'));
@@ -444,8 +465,8 @@
       retire(row.querySelector('[data-worth="' + worthBoxes + '"]'));
     }
     if (fixed) {
-      for (var k = 0; k < set.innings; k++) reflect(row.querySelector('[data-worth="' + k + '"]'), worthOf(k));
-      reflect(row.querySelector('[data-worth="x"]'), set.extraWorth);
+      for (var k = 0; k < set.innings; k++) reflectNumber(row.querySelector('[data-worth="' + k + '"]'), worthOf(k));
+      reflectNumber(row.querySelector('[data-worth="x"]'), set.extraWorth);
     }
   }
 
@@ -462,9 +483,7 @@
         name.dataset.labelName = l.key;
         name.dataset.field = l.key + 'name';
         name.setAttribute('aria-label', l.key + ' label');
-        var value = document.createElement('input');
-        value.type = 'number';
-        value.min = '0';
+        var value = numberBox();
         value.dataset.labelValue = l.key;
         value.setAttribute('aria-label', l.key + ' count');
         row.appendChild(toggle); row.appendChild(name); row.appendChild(value);
@@ -476,7 +495,7 @@
       toggle.textContent = l.on ? 'On' : 'Off';
       toggle.classList.toggle('on', l.on);
       reflect(box.querySelector('[data-label-name="' + l.key + '"]'), l.name);
-      reflect(box.querySelector('[data-label-value="' + l.key + '"]'), l.value);
+      reflectNumber(box.querySelector('[data-label-value="' + l.key + '"]'), l.value);
     });
   }
 
