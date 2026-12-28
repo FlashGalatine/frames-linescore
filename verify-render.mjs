@@ -684,6 +684,8 @@ async function verifyTheme(browser) {
 // must mention every command.
 async function verifyDocs(browser) {
   console.log('\n[docs]');
+  const readme = await readFile(resolve(__dirname, 'README.md'), 'utf8');
+  await verifyReadme(readme);
   const theming = await readFile(resolve(__dirname, 'docs/THEMING.md'), 'utf8');
   const example = /```html\r?\n([\s\S]*?)\r?\n```/.exec(theming);
   check('THEMING.md has a complete HTML example', !!example);
@@ -700,14 +702,22 @@ async function verifyDocs(browser) {
     check('the example paints a team name', ran);
     const total = (await state()).teams[0].total;
     check('the example paints a total', (await page.locator('#board').textContent()).includes(String(total)));
+    const svg = theming.split(/^## SVG and fonts\s*$/m)[1]?.match(/```html\r?\n([\s\S]*?)\r?\n```/);
+    if (svg) {
+      await writeFile(resolve(dir, 'mark.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="24"><rect width="42" height="24"/></svg>');
+      await writeFile(resolve(dir, 'image.html'), svg[1]);
+      await page.goto(`${BASE}/frames-themes/_doc-test/${basename(dir)}/image.html`);
+    }
+    const decoded = svg && await page.waitForFunction(() => document.images[0]?.naturalWidth === 42 &&
+      document.images[0].naturalHeight === 24, null, { timeout: 4000 }).then(() => true, () => false);
+    check('the guide displays an SVG served as binary data', !!decoded);
     await page.close();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-  verifyReadme(await readFile(resolve(__dirname, 'README.md'), 'utf8'));
 }
 
-function verifyReadme(readme) {
+async function verifyReadme(readme) {
   const commands = readme.split(/^## Commands\s*$/m)[1]?.split(/^## /m)[0] || '';
   const tokens = new Set();
   for (const [, cell] of commands.matchAll(/^\|([^|\r\n]*)\|/gm)) {
@@ -719,6 +729,17 @@ function verifyReadme(readme) {
   const setup = readme.split(/^## Quick start\s*$/m)[1]?.split(/^## /m)[0] || '';
   check('Quick start restricts !ls to Moderators', /^\d+\. \*\*Chat:\*\* .*?`!ls`.*?permission to \*\*Moderators\*\*/m.test(setup));
   check('Quick start keeps the WebSocket on loopback', /^\d+\. \*\*WebSocket Server:\*\* .*?authentication \*\*off\*\*.*?keep it bound to `127\.0\.0\.1`/im.test(setup));
+
+  // Replay the documented inputs against our own mock, with no Twitch connection.
+  for (const [, command, value] of setup.matchAll(/^ *!ls +(\S+)(?: +(.+))?$/gm)) {
+    const query = new URLSearchParams({ command, value: value || '', source: 'panel' });
+    const response = await fetch(`${BASE}/mock/cmd?${query}`, { redirect: 'error' });
+    if (!response.ok) throw new Error('Quick start command rejected: ' + command);
+  }
+  const demo = await state();
+  check('Quick start sets up the named teams and a 10–0 lead in set two',
+    demo.teams[0].name === 'Team East Coast' && demo.teams[1].name === 'Team West Coast' &&
+    demo.teams[0].total === 10 && demo.teams[1].total === 0 && demo.columns[1]?.state === 'live');
 }
 
 async function main() {

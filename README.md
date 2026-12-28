@@ -4,7 +4,7 @@
 
 ![The Ballpark board](docs/ballpark.png)
 
-It runs baseball-style scoring, where any team can score any number in any inning, and team formats like the Street Fighter League's, where each set is worth fixed points and a tie adds a tie-breaker. (A frame is baseball's word for an inning, and a fighting game's unit of time.)
+Use free entry for baseball, with 0–99 points per team per inning, or fixed points for formats like the Street Fighter League's Team Battle. A tie can open an extra inning.
 
 | | |
 |---|---|
@@ -24,7 +24,7 @@ First, get the code onto the machine that runs Streamer.bot, either with
 git clone https://github.com/FlashGalatine/frames-linescore.git
 ```
 
-or with **<> Code → Download ZIP** on the repo page, extracted somewhere. `<repo>` below means that folder.
+or with **<> Code → Download ZIP** on the repo page. To install a particular release, select its tag first. Extract the ZIP to a permanent location. `<repo>` below means the folder containing `actions`, `frames-shared` and `frames-themes`. The streaming PC needs no Node.js installation to run Frames.
 
 1. **WebSocket Server:** Streamer.bot → *Servers/Clients → WebSocket Server*: enable, `127.0.0.1:8080`, authentication **off**. Frames doesn't speak Streamer.bot's authentication, like the other plugins in this family, so anything that can reach this port can run your actions. **Keep it bound to `127.0.0.1`**, never to a LAN address. (If the port is taken, run it elsewhere and add `?sbport=<port>` to every URL below.)
 2. **HTTP Server:** *Servers/Clients → HTTP Server*: enable, `127.0.0.1:7474`, and add two Path → Folder mappings:
@@ -34,20 +34,20 @@ or with **<> Code → Download ZIP** on the repo page, extracted somewhere. `<re
    | `frames-themes` | `<repo>\frames-themes` |
    | `frames-shared` | `<repo>\frames-shared` |
 
-3. **Two actions:** Actions → new action named **exactly** `Linescore Push`; add a sub-action *Core → C# → Execute C# Code*; paste [`actions/linescore-push.cs`](actions/linescore-push.cs); **Compile**. Repeat for `Linescore Command` with [`actions/linescore-command.cs`](actions/linescore-command.cs). Both compile with **no added references**. The names matter: panels run `Linescore Push` on connect, and `Linescore Command` runs it by name.
+3. **Two actions:** Create an action named exactly `Linescore Push`. Add *Core → C# → Execute C# Code*, replace the editor contents with [`actions/linescore-push.cs`](actions/linescore-push.cs) and choose **Save and Compile**. Repeat for `Linescore Command` with [`actions/linescore-command.cs`](actions/linescore-command.cs). Both compile with **no added references**. Use the two files from the same release. Panels run Push on connect and Command calls it by name.
 
    **Put both actions in one blocking queue.** In Streamer.bot's action queues, create a queue named `Frames`, enable **Blocking** and assign both `Linescore Command` and `Linescore Push` to it. Leave the global `Default` queue unchanged. If you already have both actions, just change their queue assignments. No new paste is needed for this step.
 
    This keeps simultaneous commands from sharing arguments and losing a score change. On Streamer.bot 1.0.7, a standalone test action mixed arguments in 25 of 25 trials on the nonblocking Default queue and 0 of 25 on a blocking queue. With both Frames actions on the blocking queue, a panel **Set** produced one board update. Two back-to-back name changes sent over WebSocket produced two updates in order, both before and after a restart.
 
-4. **Your streaming app:** add a Browser Source at its native size:
+4. **Your streaming app:** Add a Browser Source at **1200×260**. Leave Local file unchecked and paste this URL.
 
    ```
-   http://127.0.0.1:7474/frames-themes/ballpark/panels/board-1200x260.html     (1200×260)
+   http://127.0.0.1:7474/frames-themes/ballpark/panels/board-1200x260.html
    ```
 
 5. **Chat:** create a command `!ls` (Commands tab), and set its permission to **Moderators**. This is the only thing stopping any viewer from changing the board: the action trusts whoever Streamer.bot lets through. Add anyone else who should score, such as a tournament organizer, to the command's allowed users. Then, the step that's easy to miss, open the `Linescore Command` action and add a trigger: *Core → Commands → **Command Triggered***, then pick `!ls`. Not *Command Cooldown*, which sits right beside it and looks the same once it's added.
-6. **Drive it:**
+6. **Try it off stream on a fresh board.** The first command clears scores and counts. For practice during an existing match, use the [isolated mock](#try-it-without-streamerbot).
 
    ```
    !ls preset sfl
@@ -56,7 +56,7 @@ or with **<> Code → Download ZIP** on the repo page, extracted somewhere. `<re
    !ls t1win
    ```
 
-A panel added mid-match paints immediately, because on connect it asks Streamer.bot to re-broadcast the current state.
+You should see Team East Coast leading Team West Coast 10–0 with SET 2 highlighted. A panel opened mid-match asks Streamer.bot for the current board on connect.
 
 **Check the queue off stream.** With the [control panel](#the-control-panel) connected, note the current team names. Change one from the panel and the other with a moderator command such as `!ls t2name West`. Each command should finish and produce one board update (`linescore:update`). Repeat the two changes back to back and check that both names stick. Restore the original names and confirm that both actions still use the blocking queue after restarting Streamer.bot.
 
@@ -68,21 +68,25 @@ Everything runs through the one parametric `Linescore Command` action. In chat, 
 |---|---|---|
 | `t1win` `t2win` | none | Fixed points: that team wins the live inning and gets its points, the other team gets 0, and the live inning moves on |
 | `undo` | none | Restores scores, live inning, scoring mode and all three counts, up to 20 steps. Includes `free`, `reset` and `preset`. Undoing a preset also restores the format and visibility |
-| `t1` `t2` | `3 20` | Sets that team's inning 3 to 20. `3 -` clears the cell. Any number from 0 to 99 |
+| `t1` `t2` | `3 20` | Sets that team's inning 3 to 20. The inning must be 1–12. `3 -` clears the cell and `3 -5` records 0 |
 | `t1+` `t1-` `t2+` `t2-` | none | Add or subtract one point in the live inning. Minus on a blank is refused. A recorded zero stays at zero |
 | `next` | none | Closes the live free-entry inning, filling blank scores with 0. Advances to the next inning or ends the match |
-| `t1name` `t2name` | text | Renames a team, exactly as typed |
+| `t1name` `t2name` | text | Trims surrounding whitespace and keeps capitalization. An empty value such as `!ls t1name` clears the name |
 | `innings` | number | The number of regular innings, 1 to 12 |
 | `worth` | `10 10 20 x5` | Switches to fixed points, one value per inning, with `x` marking the extra's. This also sets the innings count |
 | `free` | none | Switches to free entry |
 | `extra` | `on` or `off` | Whether a tie adds another inning. With it off, a tie stands as a draw |
 | `ball` `strike` `out` | `2`, `on`, `off`, `name Games` | Sets a count, shows or hides it, or renames it. Commands keep using the original word |
 | `title` `collabel` `extralabel` `totallabel` | text | The board's title, the column prefix (`SET` gives SET 1), the extra's label and the total's label |
-| `preset` | `sfl` or `baseball` | Applies a format, below. It clears the scores, keeps the team names, and shows the board if it was hidden |
-| `reset` | none | A new match: clears the scores and the counts' values. Names, format and labels stay |
+| `preset` | `sfl` or `baseball` | Starts a new match with the selected format. Keeps team names, shows the board, enables extras and restores the preset title, labels, count visibility and Ball, Strike and Out names |
+| `reset` | none | Starts a new match with the current format. Keeps names, title, labels and board visibility |
 | `hide` `show` | none | Hides or shows the board |
 
 There's one panel-only command, **`setmany`**, which applies several text fields in one call (`t1name`, `t2name`, `title`, `collabel`, `extralabel`, `totallabel`, `ballname`, `strikename`, `outname`), because Streamer.bot can bleed the arguments of two calls that land within a few milliseconds. Chat and Stream Deck never need it.
+
+**Numeric inputs.** Chat and action commands accept signed 32-bit whole numbers. Scores, inning values in `worth` and counts below 0 become 0. Values above 99 become 99. The `innings` command limits the number of regular innings to 1–12. For example, `!ls t1 3 150` records 99 in inning 3. The control panel reverts invalid numeric edits locally.
+
+**Starting over.** Both `preset` and `reset` clear all scores and counts, return to the first inning and clear the chat repeat timers. Use `reset` to keep custom count names. Use `preset` to restore the [format defaults](#two-ways-to-score).
 
 A rejected command changes nothing and logs a warning in **Streamer.bot → Logs**. It doesn't reply in chat.
 
@@ -126,14 +130,15 @@ When upgrading, check the highlighted inning on a saved free-entry board. Older 
 
 ![Control panel](docs/control-panel.png)
 
-Open **`http://127.0.0.1:7474/frames-shared/control.html`** in a browser tab, or in OBS add it as a **Custom Browser Dock**. It has team names, an editable grid, winner buttons, Undo, the format, the labels and New match. It drives the same `Linescore Command` over Streamer.bot's WebSocket and reflects live state, so it never fights chat or a Stream Deck.
+Open **`http://127.0.0.1:7474/frames-shared/control.html`** in a browser tab, or in OBS add it as a **Custom Browser Dock**. It has team names, an editable grid, winner buttons, Undo, the format, the labels and New match. The panel, chat and Stream Deck share `Linescore Command`. Agree who enters each result to avoid scoring it twice.
 
 - **It works on the streaming PC only.** Moderators and TOs elsewhere use chat.
 - An amber edge marks unsaved text. **Set** or Enter in a text field submits all edited fields together. Returning a field to its current value lets it follow the board again.
 - The panel waits for the matching acknowledgement. A refusal keeps the draft and shows the reason. Changes you type while waiting survive confirmation of the earlier edit.
 - If the connection drops or a command times out, check the board before retrying. Queued commands are cancelled and never replayed automatically. If Push fails after a saved change, refresh the board without repeating the command.
 - A double-click counts once except on the innings stepper. A held Enter cannot repeatedly undo or confirm a reset. Unfinished or out-of-range numbers revert locally. Delete the entire score and leave the box to clear a cell.
-- **New match** requires a second click when scores or counts exist. Presets require confirmation when scores exist. **End match** closes the final free-entry inning and can open an extra on a tie.
+- **New match** takes one click on a blank board. It asks for a second click if a score is recorded (even 0) or a count is nonzero (even when hidden). Presets ask for confirmation with recorded scores only. An in-progress score or count edit can also trigger the corresponding confirmation. Chat commands apply immediately.
+- **End match** closes the final free-entry inning and can open an extra on a tie.
 - While both names are still the defaults, the panel says that some themes stay hidden until real team names are set. Ballpark shows them; a theme like NFC's doesn't, so Show board can look like it did nothing.
 - If the push action fails, its error appears in the status line until the next good update.
 
@@ -143,24 +148,29 @@ Open **`http://127.0.0.1:7474/frames-shared/control.html`** in a browser tab, or
 
 ## Make it yours
 
-Ballpark is one look. [docs/THEMING.md](docs/THEMING.md) covers the contract, a complete theme from scratch, and CSS-only reskins. Two ship with Ballpark: add `?skin=crosley` or `?skin=led` to the source's URL.
+Ballpark is one look. [docs/THEMING.md](docs/THEMING.md) covers the contract, a complete theme from scratch, and CSS-only reskins. Add `?skin=crosley` or `?skin=led` to the source URL. If it already has a query, append the skin with `&`, as in `?sbport=8090&skin=led`.
 
 ![The Crosley skin](docs/ballpark-crosley.png)
 ![The LED skin](docs/ballpark-led.png)
 
 ## Try it without Streamer.bot
 
-```bash
-npm install
-```
+Use Node.js 20+ for development. In a separate PowerShell window, open the extracted project folder and run the following commands. These ports let the mock run alongside a default Streamer.bot installation.
 
-```bash
+```powershell
+npm ci
+$env:SB_HTTP_PORT = '7480'
+$env:SB_WS_PORT = '8090'
 npm start
 ```
 
-`npm start` runs a small mock of Streamer.bot's two servers, so you can develop themes with no setup. Open `http://127.0.0.1:7474/` for the panels.
+Open `http://127.0.0.1:7480/` and use its links for **both** the board and control panel. They include `?sbport=8090`. Omitting it can connect a test page to the real Streamer.bot. Practice with the mock panel or its [console commands](docs/THEMING.md#the-dev-loop-with-no-streamerbot). The mock has no Twitch connection.
 
-For development, use Node.js 20+ and run `npm ci` to install the locked dependencies. The browser checks use a locally installed Edge or Chrome.
+Stop it with **Ctrl+C** and close that window to discard the port overrides. If you start the mock without overrides it uses HTTP 7474 and WebSocket 8080.
+
+## Development checks
+
+Run `npm ci` once in the project folder. The browser checks use a locally installed Edge or Chrome. Use a fresh shell so the test runner can choose its dedicated mock ports.
 
 ```bash
 npm run verify
@@ -168,7 +178,7 @@ npm run verify:render
 ```
 
 - `verify` checks both generated files, runs the JavaScript scenarios and tests the transport against the mock. It also runs the C# suite on Windows. Other platforms report the skip on the last line.
-- `npm run verify:cs` runs just the Windows suite. It compiles the **real action files** with `csc.exe` against a fake `CPH` and checks the same [scenarios](test/scenarios.json) as the JavaScript rules. It counts updates from each command separately from the test's own board readback.
+- `npm run verify:cs` runs just the Windows suite. It compiles the **real action files** with `csc.exe` against a fake `CPH` and checks the same [scenarios](test/scenarios.json) as the JavaScript rules. It counts updates from each command separately from the test's own board readback. Shared cases catch differences for those inputs. The mock cannot verify real chat permissions, queue behavior or a physical key binding.
 - `verify:render` checks the panel and the theme in a browser. Both this suite and `npm run shots` require free mock ports. They stop if another program owns either port.
 - `npm run shots` writes preview images to a temporary directory and prints its path. Use `npm run shots -- --docs` to replace the four documentation screenshots intentionally.
 
@@ -183,7 +193,7 @@ See the [remediation plan](docs/REMEDIATION-PLAN.md) for known scoring issues, r
 - **A viewer could change the board:** `!ls` isn't set to Moderators. See step 5.
 - **Panels blank:** state never arrived. Check the WebSocket Server is on `:8080` with authentication off (or that the URL carries a matching `?sbport=`), and that the action is named exactly `Linescore Push` and **compiles**. A compile error broadcasts nothing. On a runtime failure, the action broadcasts `{ type: 'linescore:error', message }`, and the control panel shows the message in its status line. Ballpark shows nothing at all until its first state arrives.
 - **The board stayed hidden:** someone ran `hide`, which survives New match and a restart. Run `!ls show`, or any `preset`. Some themes also stay hidden until real team names are set, and the panel says so while both are still the defaults.
-- **`npm start` fails with `EADDRINUSE`:** real Streamer.bot already owns the ports. Relocate the mock with `SB_HTTP_PORT=7480 SB_WS_PORT=8090 npm start`, or just use Streamer.bot.
+- **`npm start` fails with `EADDRINUSE`.** Another process owns a port. Choose two unused ports using the [PowerShell instructions](#try-it-without-streamerbot), then open the index at your chosen HTTP port.
 
 ## Author & support
 

@@ -50,7 +50,7 @@ Add the listener before loading panel-core, or you can miss the first event.
 | `columns[].worth` | What the inning is worth in fixed mode, `null` in free mode |
 | `columns[].state` | `live` is the current inning. A column is `done` once Next passes it in free entry or both scores are recorded in fixed mode. Other columns are `open` |
 | `columns[].extra` | True for a column past the regular innings |
-| `teams[].name` | Exactly as typed. Set it with `textContent`, because chat can set it |
+| `teams[].name` | A case-preserving name with surrounding whitespace removed, up to 64 Unicode code points. It can be empty. Use `textContent` because chat can set it |
 | `teams[].scores[]` | One per column. `null` means not recorded, which isn't the same as `0` |
 | `teams[].total` | Already added up |
 | `lead` | `0`, `1`, or `null` for a tie |
@@ -183,17 +183,52 @@ The [LED skin](../frames-themes/ballpark/skins/led.css) keeps amber points insid
 .bp-cell, .bp-total, .bp-label b { font-weight: 700; font-style: normal; }
 ```
 
+## SVG and fonts
+
+Streamer.bot 1.0.7 and the Frames mock serve `.svg` and `.woff2` as `application/octet-stream`. A browser can fail to display an SVG loaded directly in an `<img>` with that content type.
+
+For a trusted icon bundled with your theme, put `mark.svg` beside the HTML file. Fetch its text and give the image an explicit SVG media type. Keep the file self-contained and use a fixed local path.
+
+```html
+<img id="mark" alt="Team badge" width="42" height="24">
+<script>
+  const mark = document.getElementById('mark');
+  fetch('./mark.svg')
+    .then(response => {
+      if (!response.ok) throw new Error('Missing team badge');
+      return response.text();
+    })
+    .then(svg => {
+      mark.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    })
+    .catch(() => { mark.hidden = true; });
+</script>
+```
+
+WOFF2 loads directly through CSS. Place a font you have permission to distribute in `fonts/` next to your stylesheet. Give it a system fallback and remeasure fitted labels after `document.fonts.ready`.
+
+```css
+@font-face {
+  font-family: "Board";
+  src: url("./fonts/board.woff2") format("woff2");
+  font-display: swap;
+}
+.score { font-family: "Board", "Arial Narrow", sans-serif; }
+```
+
 ## The dev loop, with no Streamer.bot
 
 ```bash
-npm install
+npm ci
 ```
 
 ```bash
 npm start
 ```
 
-That runs a mock of Streamer.bot's two servers. Open `http://127.0.0.1:7474/`: your theme appears in the index if you add a `manifest.json` beside it. It's optional, and only the index uses it:
+Open the mock index at `http://127.0.0.1:7474/`. If Streamer.bot is running, follow the [PowerShell port instructions](../README.md#try-it-without-streamerbot) and use the alternate HTTP port for the index and examples below. Open panel links from the index to pick up the mock WebSocket port.
+
+Add a `manifest.json` beside your theme to list it in the index. Only the index needs this file.
 
 ```json
 {
@@ -210,10 +245,10 @@ http://127.0.0.1:7474/mock/cmd?command=preset&value=sfl
 http://127.0.0.1:7474/mock/cmd?command=t1win&source=panel
 ```
 
-When it looks right, the same files work on the real Streamer.bot.
+Before going live, copy the theme to your mapped folder and check it in OBS using the real HTTP and WebSocket ports.
 
 ## OBS notes
 
 - After editing panel JS or CSS, right-click the source and choose **Refresh cache of current page**, because CEF caches aggressively.
 - Serve panels over `http://` as above, not as local files, unless you also vendor `panel-core.js` and load it by a relative path, as the NFC kit does.
-- Web fonts work, but they fall back to system fonts when the machine is offline. Re-fit any measured text on `document.fonts.ready`.
+- Keep fonts and icons with your theme so they still load without an internet connection.
