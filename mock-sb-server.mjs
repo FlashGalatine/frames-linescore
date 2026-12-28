@@ -103,7 +103,7 @@ const http = createServer(async (req, res) => {
     delete args.command;
     delete args.value;
     if (!args.source) delete args.source;
-    const r = run(query.get('command'), query.get('value') ?? '', args);
+    const r = run(query.get('command'), query.get('value'), args);
     return json(r.ok ? 200 : 400, { ...r, state: buildPayload(state) });
   }
   if (path === '/mock/log') return json(200, commandLog);
@@ -213,12 +213,12 @@ function queueAction(name, args) {
 function execute(name, input, board) {
   if (name === PUSH) return broadcast();
   const { command, value, ...args } = input;
-  run(command, value ?? '', args, board);
+  run(command, value, args, board);
 }
 
 // One Linescore Command: like the C#, a rejected command broadcasts nothing.
 function run(command, value, args, board = state) {
-  commandLog.push({ command, value, ...args });
+  commandLog.push({ command, value: value ?? '', ...args });
   const r = applyCommand(board, command, value, args);
   if (r.warn) console.log(`[mock] warning on ${command} ${value}`);
   if (r.ok) {

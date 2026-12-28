@@ -2,7 +2,7 @@
 // C# actions run the same table in verify-cs.mjs, which is what keeps the two in step.
 
 import { readFile } from 'node:fs/promises';
-import { checkStep, parseScenarios } from './test/subset.mjs';
+import { checkStep, commandArgs, parseScenarios } from './test/subset.mjs';
 import { createState, applyCommand, buildPayload } from './rules.mjs';
 
 const scenarios = parseScenarios(await readFile(new URL('./test/scenarios.json', import.meta.url), 'utf8'));
@@ -17,10 +17,8 @@ for (const scenario of scenarios) {
     const previousHidden = { ...state };
     let result;
     if (step.cmd) {
-      const args = { ...(step.args || {}) };
-      if (step.source) args.source = step.source;
-      if (step.now !== undefined) args._now = step.now;
-      result = applyCommand(state, step.cmd, step.value ?? '', args);
+      const { command, value, ...args } = commandArgs(step);
+      result = applyCommand(state, command, value, args);
     }
     const payload = buildPayload(state);
     const wrong = checkStep(step, payload, result?.warn ?? false, previous, {

@@ -29,19 +29,25 @@ function get(state, key, dflt) {
   return v === undefined || v === null ? dflt : v;
 }
 
-// Only whole, plain numbers count, matching int.TryParse with AllowLeadingSign after a
-// trim: "7" yes, "7x", "1.5" and anything past int's range no.
+// .NET Trim and Split treat U+0085 as whitespace and U+FEFF as text, unlike JS trim.
+const trim = (s) => String(s ?? '').replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+
+// int.TryParse with AllowLeadingSign after trimming. .NET number parsers also
+// tolerate trailing NULs, but no other characters after the digits.
 function parseIntStrict(s) {
-  const t = String(s ?? '').trim();
-  if (!/^[+-]?\d+$/.test(t)) return null;
+  const t = trim(s);
+  if (!/^[+-]?\d+\0*$/.test(t)) return null;
   const n = parseInt(t, 10);
-  return Math.abs(n) > 2147483647 ? null : n;
+  return n < -2147483648 || n > 2147483647 ? null : n;
 }
 
-// ls.lastwin holds a millisecond clock, which is past int's range (long in the C#).
+// long.TryParse with NumberStyles.None: no trim or sign. Keep all 64 bits
+// for guard comparisons, even when a hand-edited timestamp exceeds 2^53.
 function parseMillis(s) {
-  const t = String(s ?? '').trim();
-  return /^\d+$/.test(t) ? Number(t) : null;
+  const digits = /^0*(\d{1,19})\0*$/.exec(String(s ?? ''));
+  if (!digits) return null;
+  const n = BigInt(digits[1]);
+  return n <= 9223372036854775807n ? n : null;
 }
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -61,7 +67,7 @@ function joinScores(cells) {
 }
 
 function parseWorth(csv) {
-  const t = String(csv ?? '').trim();
+  const t = trim(csv);
   if (!t) return [];
   return t.split(',').map((p) => {
     const n = parseIntStrict(p);
@@ -216,7 +222,7 @@ function clearScores(state) {
   for (const key of ['win', 'undo', 'next']) clearGuard(state, key);
 }
 
-const nowOf = (args) => (args._now !== undefined ? Number(args._now) : Date.now());
+const nowOf = (args) => parseMillis(args._now) ?? BigInt(Date.now());
 
 // Two people typing the same thing, or a panel click on top of a chat command, must not
 // count twice: stream delay plus typing puts them seconds apart. Only panel-after-panel is
@@ -265,9 +271,24 @@ function applyPreset(state, which) {
 
 const REJECT = { ok: false, warn: true };
 
-export function applyCommand(state, tokenIn, valueIn = '', args = {}) {
-  const token = String(tokenIn ?? '').trim().toLowerCase();
-  const value = String(valueIn ?? '').trim();
+// Like Command.Execute, split on the first literal space, keeping multi-word values.
+function firstWord(text) {
+  const at = text.indexOf(' ');
+  return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 1)];
+}
+
+function parseCommand(command, value, { rawInput, input0 }) {
+  const [word, rest] = firstWord(trim(command).replace(/^[^\p{L}\p{Nd}]+/u, ''));
+  const token = word.toLowerCase();
+  if (!TOKENS.includes(token)) {
+    const dispatch = trim(input0).toLowerCase();
+    if (TOKENS.includes(dispatch)) return [dispatch, trim(firstWord(trim(rawInput))[1])];
+  }
+  return [token, trim(value ?? rawInput ?? rest)];
+}
+
+export function applyCommand(state, command, valueIn, args = {}) {
+  const [token, value] = parseCommand(command, valueIn, args);
   const before = derive(state);
   const result = run(state, token, value, args, before);
   if (result.ok && !before.tiedAtCap && derive(state).tiedAtCap) return { ok: true, warn: true };
@@ -306,7 +327,7 @@ function run(state, token, value, args, d) {
 
   const direct = /^t([12])$/.exec(token);
   if (direct) {
-    const parts = value.split(/\s+/);
+    const parts = value.split(/\p{White_Space}+/u);
     if (parts.length !== 2) return REJECT;
     const n = parseIntStrict(parts[0]);
     if (n === null || n < 1 || n > MAX_COLUMNS) return REJECT;
@@ -323,8 +344,7 @@ function run(state, token, value, args, d) {
     if (!value) return REJECT;
     const lower = value.toLowerCase();
     if (lower === 'on' || lower === 'off') { state[`ls.${token}.on`] = lower === 'on' ? '1' : '0'; return { ok: true, warn: false }; }
-    const named = /^name\s+(.+)$/i.exec(value);
-    if (named) { state[`ls.${token}.name`] = named[1].trim(); return { ok: true, warn: false }; }
+    if (/^name\p{White_Space}/iu.test(value)) { state[`ls.${token}.name`] = trim(value.slice(5)); return { ok: true, warn: false }; }
     const n = parseIntStrict(value);
     if (n === null) return REJECT;
     state[`ls.${token}.value`] = String(clamp(n, 0, CELL_MAX));
@@ -365,7 +385,7 @@ function run(state, token, value, args, d) {
       return { ok: true, warn: d.fixed && innings > d.worth.length };
     }
     case 'worth': {
-      const parts = value ? value.split(/\s+/) : [];
+      const parts = value ? value.split(/\p{White_Space}+/u) : [];
       const list = [];
       let extra = null;
       for (const p of parts) {
@@ -413,7 +433,7 @@ function run(state, token, value, args, d) {
       let any = false;
       const text = { t1name: 'ls.t1name', t2name: 'ls.t2name', title: 'ls.title', collabel: 'ls.collabel', extralabel: 'ls.extralabel', totallabel: 'ls.totallabel', ballname: 'ls.ball.name', strikename: 'ls.strike.name', outname: 'ls.out.name' };
       for (const [arg, key] of Object.entries(text)) {
-        if (args[arg] !== undefined && args[arg] !== null) { state[key] = String(args[arg]).trim(); any = true; }
+        if (args[arg] !== undefined && args[arg] !== null) { state[key] = trim(args[arg]); any = true; }
       }
       return any ? { ok: true, warn: false } : REJECT;
     }

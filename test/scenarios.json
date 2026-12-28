@@ -1681,6 +1681,79 @@
   ]
  },
  {
+  "name": "signed-int32-limits",
+  "steps": [
+   { "cmd": "t1", "value": "3 -2147483648", "expect": { "teams": [{ "scores": [null, null, 0] }] } },
+   { "cmd": "t1", "value": "3 +2147483647", "expect": { "teams": [{ "scores": [null, null, 99] }] } },
+   { "cmd": "t1", "value": "3 -2147483649", "warn": true, "unchanged": true },
+   { "cmd": "t1", "value": "3 2147483648", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "dotnet-numeric-whitespace",
+  "steps": [
+   { "cmd": "t1", "value": "1\u00857", "expect": { "teams": [{ "scores": [7] }] } },
+   { "cmd": "t1", "value": "1 8\ufeff", "warn": true, "unchanged": true },
+   { "cmd": "t1", "value": "1 9\u0000", "expect": { "teams": [{ "scores": [9] }] } }
+  ]
+ },
+ {
+  "name": "label-keeps-line-breaks",
+  "steps": [
+   { "cmd": "ball", "value": "NAME   Games\nWon  ", "expect": { "labels": [{ "name": "Games\nWon" }] } }
+  ]
+ },
+ {
+  "name": "spaced-guard-stamp-is-ignored",
+  "seed": { "ls.lastnext": " 1000 " },
+  "steps": [
+   { "cmd": "next", "now": 1500, "live": 1 }
+  ]
+ },
+ {
+  "name": "unreadable-clock-uses-real-time",
+  "seed": { "ls.lastnext": "1000" },
+  "steps": [
+   { "cmd": "next", "now": "1e3", "live": 1 },
+   { "cmd": "next", "now": "unreadable", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "guard-checks-int64-without-rounding",
+  "seed": { "ls.lastnext": "9223372036854745807" },
+  "steps": [
+   { "cmd": "next", "now": "9223372036854775806", "warn": true, "unchanged": true },
+   { "cmd": "next", "now": "9223372036854775807", "live": 1 },
+   { "cmd": "next", "now": "9223372036854775808", "live": 2 }
+  ]
+ },
+ {
+  "name": "calling-style-dispatch",
+  "steps": [
+   { "cmd": "!ls", "args": { "input0": "t1", "rawInput": "t1 3 20" }, "expect": { "teams": [{ "scores": [null, null, 20] }] } },
+   { "cmd": "!ls", "args": { "input0": " T1Name ", "rawInput": " t1name  Team East Coast " }, "expect": { "teams": [{ "name": "Team East Coast" }] } },
+   { "cmd": "!ls", "args": { "input0": "next", "rawInput": "next" }, "live": 1 },
+   { "cmd": "!ls", "args": { "input0": "other", "rawInput": "other 1 2" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "calling-style-dedicated",
+  "steps": [
+   { "cmd": "!t1", "args": { "rawInput": "3 20" }, "expect": { "teams": [{ "scores": [null, null, 20] }] } },
+   { "cmd": "!t1+", "args": { "rawInput": "" }, "expect": { "teams": [{ "scores": [1] }] } },
+   { "cmd": " !!T1Name   Team West Coast ", "expect": { "teams": [{ "name": "Team West Coast" }] } },
+   { "cmd": "!t1name ignored", "args": { "input0": "hide", "rawInput": "hide and seek" }, "expect": { "teams": [{ "name": "hide and seek" }] } }
+  ]
+ },
+ {
+  "name": "calling-style-explicit-value",
+  "steps": [
+   { "cmd": "t1", "value": "3 20", "expect": { "teams": [{ "scores": [null, null, 20] }] } },
+   { "cmd": "t1 3 1", "value": "3 2", "args": { "rawInput": "3 3" }, "expect": { "teams": [{ "scores": [null, null, 2] }] } },
+   { "cmd": "t1", "value": "", "args": { "rawInput": "3 4" }, "warn": true, "unchanged": true }
+  ]
+ },
+ {
   "name": "invalid-input",
   "steps": [
    {

@@ -174,6 +174,15 @@ async function verifyActions(socket) {
   const recovered = await batch([[push, {}]], 1);
   check('Push recovers without losing the board',
     recovered.events[0]?.type === 'linescore:update' && totals(recovered.events) === '1-2');
+
+  const dedicated = { command: '!t2name', rawInput: 'Team West' };
+  const names = await batch([[command, dedicated], [command, { ...dedicated, value: '' }]], 2);
+  check('DoAction uses rawInput only when value is absent',
+    names.events[0].teams[1].name === 'Team West' && names.events[1].teams[1].name === '');
+  const query = new URLSearchParams(dedicated);
+  const response = await fetch(`${BASE}/mock/cmd?${query}`);
+  check('HTTP mock preserves an omitted value for dedicated chat commands',
+    response.ok && (await response.json()).state.teams[1].name === 'Team West');
 }
 
 async function verifyAssetTypes() {

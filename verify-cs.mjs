@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { checkStep, parseScenarios } from './test/subset.mjs';
+import { checkStep, commandArgs, parseScenarios } from './test/subset.mjs';
 
 if (process.platform !== 'win32') {
   console.log('SKIP C# action checks (Windows only)');
@@ -108,10 +108,7 @@ for (const scenario of scenarios) {
   const lines = [...Object.entries(scenario.seed || {}).map(([k, v]) => seed(k, v)), 'PUSH'];
   for (const step of scenario.steps) {
     if (!step.cmd) { lines.push('PUSH'); continue; }
-    const args = { command: step.cmd, value: step.value ?? '', ...(step.args || {}) };
-    if (step.source) args.source = step.source;
-    if (step.now !== undefined) args._now = step.now;
-    lines.push(run(args));
+    lines.push(run(commandArgs(step)));
   }
   cases.push({ name: `scenario ${scenario.name}`, lines, verify(results) {
     let previous = results[0];
@@ -138,31 +135,18 @@ function single(name, lines, test) {
   } });
 }
 
-// 5. The three calling styles reach the same result.
-const styles = {
-  'dispatch (!ls t1 3 20)': { command: '!ls', input0: 't1', rawInput: 't1 3 20' },
-  'dedicated (!t1 3 20)': { command: '!t1', rawInput: '3 20' },
-  'Stream Deck (command + value)': { command: 't1', value: '3 20' },
-};
-for (const [name, args] of Object.entries(styles)) {
-  single(`calling style: ${name}`, [run(args)], p => p.teams[0].scores[2] === 20);
-}
-single('calling style: dedicated !t1+', [run({ command: '!t1+', rawInput: '' })], p => p.teams[0].scores[0] === 1);
-single('calling style: dispatch keeps a multi-word value', [run({ command: '!ls', input0: 't1name', rawInput: 't1name Team East Coast' })],
-  p => p.teams[0].name === 'Team East Coast');
-
-// 6. JSON round trip: awkward team names survive exactly.
+// 5. JSON round trip: awkward team names survive exactly.
 for (const name of ['Team "East" \\ Coast', 'Line\nBreak', 'Tab\there', 'NFC | Phoxx', 'Ünï 🥊 名前', 'ends with \\']) {
   single(`JSON round trip: ${JSON.stringify(name)}`, [run({ command: 'setmany', t1name: name })], p => p.teams[0].name === name);
 }
 
-// 7. A hand-edited global can't stop the board.
+// 6. A hand-edited global can't stop the board.
 const typed = `SEEDINT\t${b64('ls.innings')}\t${b64('5')}`;
 single('a global stored as a number still reads', [typed, 'PUSH'], (p, out) => out.ok && p.columns.length === 5);
 single('and a command still works alongside it', [typed, run({ command: 't1', value: '1 7' })], p => p.teams[0].scores[0] === 7);
 single('an unreadable global falls back to its default', ['THROW\t1', 'PUSH'], (p, out) => out.ok && p.columns.length === 9);
 
-// 8. A failing Push tells the overlays instead of going quiet.
+// 7. A failing Push tells the overlays instead of going quiet.
 single('a push failure broadcasts linescore:error', ['FAILBROADCAST', 'PUSH'],
   p => p.type === 'linescore:error' && typeof p.message === 'string');
 single('a push failure logs once and returns false', ['FAILBROADCAST', 'PUSH'],
