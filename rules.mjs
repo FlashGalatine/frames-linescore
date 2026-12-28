@@ -167,10 +167,36 @@ export function buildPayload(state) {
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
-const snapshot = (state) => [get(state, 'ls.t1scores', ''), get(state, 'ls.t2scores', ''), get(state, 'ls.live', '0')].join('|');
+// Same persisted field order and defaults as UndoFields in command.cs.
+const SCORE_FIELDS = 7;
+const UNDO_FIELDS = [
+  ['ls.t1scores', ''], ['ls.t2scores', ''], ['ls.live', '0'],
+  ['ls.mode', 'free'], ['ls.ball.value', '0'], ['ls.strike.value', '0'], ['ls.out.value', '0'],
+  ['ls.innings', '9'], ['ls.worth', ''], ['ls.extraworth', '5'], ['ls.extra', 'on'],
+  ['ls.collabel', ''], ['ls.extralabel', ''], ['ls.totallabel', 'R'], ['ls.title', ''], ['ls.hidden', '0'],
+  ['ls.ball.on', '1'], ['ls.ball.name', 'Ball'], ['ls.strike.on', '1'], ['ls.strike.name', 'Strike'],
+  ['ls.out.on', '1'], ['ls.out.name', 'Out'],
+];
+
+const escapeUndo = (s) => String(s).replaceAll('%', '%25').replaceAll('|', '%7C').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const unescapeUndo = (s) => s.replaceAll('%0A', '\n').replaceAll('%0D', '\r').replaceAll('%7C', '|').replaceAll('%25', '%');
+
+function snapshot(state, preset) {
+  const fields = preset ? UNDO_FIELDS : UNDO_FIELDS.slice(0, SCORE_FIELDS);
+  return [preset ? 'preset' : 'score', ...fields.map(([key, dflt]) => escapeUndo(get(state, key, dflt)))].join('|');
+}
+
+function undoLines(state) {
+  return String(get(state, 'ls.undo', '')).split('\n').filter((line) => {
+    const fields = line.split('|');
+    if (fields[0] === 'score') return fields.length === SCORE_FIELDS + 1;
+    if (fields[0] === 'preset') return fields.length === UNDO_FIELDS.length + 1;
+    return fields.length === 3;
+  });
+}
 
 function pushUndo(state, snap) {
-  const lines = String(get(state, 'ls.undo', '')).split('\n').filter((l) => l.split('|').length === 3);
+  const lines = undoLines(state);
   lines.push(snap);
   state['ls.undo'] = lines.slice(-UNDO_MAX).join('\n');
 }
@@ -250,9 +276,10 @@ export function applyCommand(state, tokenIn, valueIn = '', args = {}) {
 
 function run(state, token, value, args, d) {
   const scoring = (fn) => {
-    const snap = snapshot(state);
+    const preset = token === 'preset';
+    const snap = snapshot(state, preset);
     fn();
-    if (snapshot(state) !== snap) pushUndo(state, snap);
+    if (snapshot(state, preset) !== snap) pushUndo(state, snap);
     return { ok: true, warn: false };
   };
 
@@ -306,12 +333,14 @@ function run(state, token, value, args, d) {
 
   switch (token) {
     case 'undo': {
-      const lines = String(get(state, 'ls.undo', '')).split('\n').filter((l) => l.split('|').length === 3);
+      const lines = undoLines(state);
       if (!lines.length || refused(state, 'undo', args)) return REJECT;
-      const [t1, t2, live] = lines.pop().split('|');
-      state['ls.t1scores'] = t1;
-      state['ls.t2scores'] = t2;
-      state['ls.live'] = live;
+      const snap = lines.pop().split('|');
+      // The old three-field lines have neither a tag nor escaping.
+      const start = snap.length === 3 ? 0 : 1;
+      for (let i = start; i < snap.length; i++) {
+        state[UNDO_FIELDS[i - start][0]] = start === 0 ? snap[i] : unescapeUndo(snap[i]);
+      }
       state['ls.undo'] = lines.join('\n');
       clearGuard(state, 'win'); // the correction comes straight after
       clearGuard(state, 'next');
@@ -353,9 +382,11 @@ function run(state, token, value, args, d) {
       return { ok: true, warn: false };
     }
     case 'free':
-      state['ls.live'] = String(d.live === null ? d.shown : d.live);
-      state['ls.mode'] = 'free';
-      return { ok: true, warn: false };
+      if (!d.fixed) return { ok: true, warn: false };
+      return scoring(() => {
+        state['ls.live'] = String(d.live === null ? d.shown : d.live);
+        state['ls.mode'] = 'free';
+      });
     case 'extra': {
       const lower = value.toLowerCase();
       if (lower !== 'on' && lower !== 'off') return REJECT;

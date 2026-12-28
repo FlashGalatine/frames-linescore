@@ -142,9 +142,14 @@ public class CPHInline
             }
             case "worth": return Worth(value, ref warning);
             case "free":
+            {
+                if (!d.Fixed) return true;
+                string snap = Snapshot();
                 Set("ls.live", Num(d.Live < 0 ? d.Shown : d.Live));
                 Set("ls.mode", "free");
+                KeepUndo(snap);
                 return true;
+            }
             case "extra":
             {
                 string v = value.ToLowerInvariant();
@@ -160,7 +165,7 @@ public class CPHInline
             {
                 string which = value.ToLowerInvariant();
                 if (which != "sfl" && which != "baseball") { warning = "presets are sfl and baseball"; return false; }
-                string snap = Snapshot();
+                string snap = Snapshot(preset: true);
                 ApplyPreset(which == "sfl");
                 KeepUndo(snap);
                 return true;
@@ -268,9 +273,10 @@ public class CPHInline
         if (Refused("undo")) { warning = GuardWarning("undo"); return false; }
         string[] snap = lines[lines.Count - 1].Split('|');
         lines.RemoveAt(lines.Count - 1);
-        Set("ls.t1scores", snap[0]);
-        Set("ls.t2scores", snap[1]);
-        Set("ls.live", snap[2]);
+        // The old three-field lines have neither a tag nor escaping.
+        int start = snap.Length == 3 ? 0 : 1;
+        for (int i = start; i < snap.Length; i++)
+            Set(UndoFields[i - start, 0], start == 0 ? snap[i] : UnescapeUndo(snap[i]));
         Set("ls.undo", string.Join("\n", lines.ToArray()));
         ClearGuard("win"); // the correction comes straight after
         ClearGuard("next");
@@ -355,15 +361,43 @@ public class CPHInline
         foreach (string key in LabelKeys) Set("ls." + key + ".value", "0");
     }
 
-    string Snapshot()
+    // Persist in this order. Legacy snapshots restore the first three fields, score
+    // snapshots the first seven. Only a preset also replaces the format and visibility.
+    const int ScoreFields = 7;
+    static readonly string[,] UndoFields = {
+        { "ls.t1scores", "" }, { "ls.t2scores", "" }, { "ls.live", "0" },
+        { "ls.mode", "free" }, { "ls.ball.value", "0" }, { "ls.strike.value", "0" }, { "ls.out.value", "0" },
+        { "ls.innings", "9" }, { "ls.worth", "" }, { "ls.extraworth", "5" }, { "ls.extra", "on" },
+        { "ls.collabel", "" }, { "ls.extralabel", "" }, { "ls.totallabel", "R" }, { "ls.title", "" }, { "ls.hidden", "0" },
+        { "ls.ball.on", "1" }, { "ls.ball.name", "Ball" }, { "ls.strike.on", "1" }, { "ls.strike.name", "Strike" },
+        { "ls.out.on", "1" }, { "ls.out.name", "Out" },
+    };
+
+    // A title or label can contain either separator, or literal escape sequences.
+    static string EscapeUndo(string s)
     {
-        return Var("ls.t1scores", "") + "|" + Var("ls.t2scores", "") + "|" + Var("ls.live", "0");
+        return s.Replace("%", "%25").Replace("|", "%7C").Replace("\r", "%0D").Replace("\n", "%0A");
+    }
+
+    static string UnescapeUndo(string s)
+    {
+        return s.Replace("%0A", "\n").Replace("%0D", "\r").Replace("%7C", "|").Replace("%25", "%");
+    }
+
+    string Snapshot(bool preset = false)
+    {
+        int count = preset ? UndoFields.GetLength(0) : ScoreFields;
+        var fields = new string[count + 1];
+        fields[0] = preset ? "preset" : "score";
+        for (int i = 0; i < count; i++)
+            fields[i + 1] = EscapeUndo(Var(UndoFields[i, 0], UndoFields[i, 1]));
+        return string.Join("|", fields);
     }
 
     // Remember the state from before a scoring change, if the change altered anything.
     void KeepUndo(string snap)
     {
-        if (Snapshot() == snap) return;
+        if (Snapshot(snap.StartsWith("preset|", StringComparison.Ordinal)) == snap) return;
         List<string> lines = UndoLines();
         lines.Add(snap);
         if (lines.Count > UndoMax) lines.RemoveRange(0, lines.Count - UndoMax);
@@ -373,8 +407,14 @@ public class CPHInline
     List<string> UndoLines()
     {
         var lines = new List<string>();
-        foreach (string l in Var("ls.undo", "").Split('\n'))
-            if (l.Split('|').Length == 3) lines.Add(l);
+        foreach (string line in Var("ls.undo", "").Split('\n'))
+        {
+            string[] fields = line.Split('|');
+            int expected = 3;
+            if (fields[0] == "score") expected = ScoreFields + 1;
+            else if (fields[0] == "preset") expected = UndoFields.GetLength(0) + 1;
+            if (fields.Length == expected) lines.Add(line);
+        }
         return lines;
     }
 

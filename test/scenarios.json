@@ -383,6 +383,13 @@
    },
    {
     "cmd": "undo",
+    "source": "panel",
+    "columns": 9,
+    "live": 0,
+    "expect": { "mode": "free", "title": "", "totalLabel": "R", "labels": [{ "on": true }] }
+   },
+   {
+    "cmd": "undo",
     "warn": true,
     "unchanged": true,
     "source": "panel"
@@ -1311,6 +1318,7 @@
     "source": "panel",
     "live": 1,
     "expect": {
+     "labels": [{ "name": "Games", "value": 3 }],
      "teams": [
       {
        "name": "East",
@@ -2024,6 +2032,97 @@
   ]
  },
  {
+  "name": "undo-counts-only-reset",
+  "steps": [
+   { "cmd": "out", "value": "2" },
+   { "cmd": "reset", "expect": { "labels": [{}, {}, { "value": 0 }] } },
+   { "cmd": "reset" },
+   { "cmd": "undo", "source": "panel", "expect": { "labels": [{}, {}, { "value": 2 }] } },
+   { "cmd": "undo", "source": "panel", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "undo-free-before-undoing-the-last-win",
+  "steps": [
+   { "cmd": "preset", "value": "sfl" },
+   { "cmd": "t1win", "source": "panel" },
+   { "cmd": "t2win", "source": "panel", "live": 2 },
+   { "cmd": "free", "live": 2, "expect": { "mode": "free" } },
+   { "cmd": "free", "ok": true, "unchanged": true },
+   {
+    "cmd": "undo", "source": "panel", "live": 2,
+    "expect": { "mode": "fixed", "teams": [{ "scores": [10, 0, null] }, { "scores": [0, 10, null] }] }
+   },
+   {
+    "cmd": "undo", "source": "panel", "live": 1,
+    "expect": { "mode": "fixed", "teams": [{ "scores": [10, null] }, { "scores": [0, null] }] }
+   }
+  ]
+ },
+ {
+  "name": "undo-score-restores-counts-but-keeps-later-label-edits",
+  "steps": [
+   { "cmd": "ball", "value": "3" },
+   { "cmd": "strike", "value": "1" },
+   { "cmd": "out", "value": "2" },
+   { "cmd": "next", "live": 1 },
+   { "cmd": "ball", "value": "0" },
+   { "cmd": "strike", "value": "0" },
+   { "cmd": "out", "value": "0" },
+   { "cmd": "title", "value": "Final" },
+   { "cmd": "out", "value": "name Outs" },
+   {
+    "cmd": "undo", "live": 0,
+    "expect": {
+     "title": "Final", "teams": [{ "scores": [null] }, { "scores": [null] }],
+     "labels": [{ "value": 3 }, { "value": 1 }, { "name": "Outs", "value": 2 }]
+    }
+   }
+  ]
+ },
+ {
+  "name": "undo-new-then-legacy-snapshots",
+  "seed": { "ls.undo": "1|0|1\njunk\n1,2|0,0|2", "ls.out.value": "2" },
+  "steps": [
+   { "cmd": "t2+" },
+   { "cmd": "undo", "source": "panel", "live": 0, "expect": { "teams": [{}, { "scores": [null] }] } },
+   {
+    "cmd": "undo", "source": "panel", "live": 2,
+    "expect": { "teams": [{ "scores": [1, 2] }, { "scores": [0, 0] }], "labels": [{}, {}, { "value": 2 }] }
+   },
+   { "cmd": "undo", "source": "panel", "live": 1, "expect": { "teams": [{ "scores": [1, null] }, { "scores": [0, null] }] } },
+   { "cmd": "undo", "source": "panel", "warn": true, "unchanged": true }
+  ]
+ },
+ {
+  "name": "undo-preset-restores-custom-format-and-multiline-labels",
+  "seed": {
+   "ls.innings": "2", "ls.worth": "4,7", "ls.extraworth": "11", "ls.extra": "off",
+   "ls.collabel": "Game|1", "ls.extralabel": "🌟\nOT", "ls.totallabel": "Sum", "ls.title": "Final | %0A\r\n2|1|0",
+   "ls.hidden": "1", "ls.ball.name": "B|alls", "ls.strike.name": "K\nK", "ls.out.name": "O%7C",
+   "ls.ball.on": "1", "ls.strike.on": "0", "ls.out.on": "1", "ls.ball.value": "3", "ls.strike.value": "1", "ls.out.value": "2",
+   "ls.t1scores": "4", "ls.t2scores": "0,1", "ls.live": "1"
+  },
+  "steps": [
+   { "cmd": "preset", "value": "sfl", "live": 0, "expect": { "mode": "fixed", "hidden": false } },
+   { "cmd": "t1name", "value": "East" },
+   {
+    "cmd": "undo", "source": "panel", "columns": 2, "live": 1,
+    "expect": {
+     "mode": "free", "hidden": true, "totalLabel": "Sum", "title": "Final | %0A\r\n2|1|0",
+     "settings": { "innings": 2, "worth": [4, 7], "extraWorth": 11, "extraOn": false, "colLabel": "Game|1", "extraLabel": "🌟\nOT" },
+     "teams": [{ "name": "East", "scores": [4, null] }, { "scores": [0, 1] }],
+     "labels": [
+      { "name": "B|alls", "on": true, "value": 3 },
+      { "name": "K\nK", "on": false, "value": 1 },
+      { "name": "O%7C", "on": true, "value": 2 }
+     ]
+    }
+   },
+   { "cmd": "undo", "source": "panel", "warn": true, "unchanged": true }
+  ]
+ },
+ {
   "name": "preset-can-be-undone",
   "steps": [
    {
@@ -2052,8 +2151,14 @@
    {
     "cmd": "undo",
     "source": "panel",
+    "columns": 3,
+    "live": 1,
     "expect": {
-     "mode": "free",
+     "mode": "fixed",
+     "title": "TEAM BATTLE",
+     "totalLabel": "TOTAL",
+     "settings": { "innings": 3, "worth": [10, 10, 20], "extraWorth": 5, "extraOn": true, "colLabel": "SET", "extraLabel": "EXTRA" },
+     "labels": [{ "on": false }, { "on": false }, { "on": false }],
      "teams": [
       {
        "scores": [
